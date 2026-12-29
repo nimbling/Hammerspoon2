@@ -1,4 +1,5 @@
 # FolderDash
+![FolderDash Screenshot](../FolderDash%20Screenshot.png?raw=true "FolderDash Screenshot")
 
 Adds a side panel to macOS Open/Save dialogs, for [Hammerspoon 2](https://github.com/cmsj/Hammerspoon2).
 
