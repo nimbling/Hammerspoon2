@@ -1,5 +1,7 @@
 "use strict";
 const {createRuntime}=require("./core.js");
+const buildHelper=require("./build-helper.js");
+const helper=__dirname+"/native/FolderDashDrag";
 
 // Outside the Spoon: Spoonfeeder reloads Hammerspoon when anything inside a .spoon2 folder changes.
 const data=hs.appinfo.configDir+"/folderdash";
@@ -12,6 +14,7 @@ const files={
 };
 let options=null;
 let runtime=null,storage=null,navigation=null,ui=null,watcher=null,running=false,lastError=null;
+let wanted=false; // false once stopped, so a finished build or delayed start does nothing
 function showAlert(message,duration=3) {
     if(spoon.alerts)spoon.alerts.show(message,duration);
     else hs.ui.alert(message).duration(duration).show();
@@ -22,11 +25,22 @@ function report(error) {
 }
 function start() {
     if(running)return true;
+    wanted=true;
+    if(spoon.nativeDrop && !hs.fs.exists(helper)) {
+        showAlert("FolderDash: building its helper, one time only…",4);
+        buildHelper(helper+".swift",helper).then(()=>{if(wanted)start();},report);
+        return false;
+    }
     // Read settings here, so changes made after loading the Spoon are respected.
     options={...files,panelSide:spoon.panelSide,maxRecents:spoon.maxRecents,nativeDrop:spoon.nativeDrop,alert:showAlert};
     if(!hs.permissions.checkAccessibility()){report(new Error("Accessibility permission required"));return false;}
     try {
         if(!hs.fs.exists(data))hs.fs.mkdir(data);
+        // The panel opens these in a text editor, so they have to exist.
+        for(const [file,header] of [[files.favoritesFile,"# FolderDash favorites, one folder per line"],
+            [files.recentsFile,"# FolderDash recents"],
+            [files.excludedAppsFile,"# FolderDash excluded apps, one name per line. * matches anything, as in: Adobe *"]])
+            if(!hs.fs.exists(file))hs.fs.write(file,header+"\n",false);
         runtime=createRuntime(hs,report);
         storage=require("./storage.js")(hs,options,report);
         navigation=require("./navigation.js")(hs,runtime,report,options,()=>ui);
@@ -37,6 +51,7 @@ function start() {
     } catch(error) {stop();report(error);return false;}
 }
 function stop() {
+    wanted=false;
     // Runtime first prevents pending callbacks from rebuilding resources during teardown.
     if(runtime)runtime.stop();
     if(watcher)watcher.stop();
@@ -45,13 +60,14 @@ function stop() {
     watcher=navigation=ui=runtime=null;running=false;
 }
 const spoon=module.exports={
-    // Settings; edit here, because init() starts the Spoon as soon as it is loaded.
+    // Settings; change them with the `config` option of hs.spoons.use().
     panelSide:"right",   // "left" or "right" of the dialog
     maxRecents:20,
     nativeDrop:true,     // use the bundled drag helper
     alerts:null,         // optional {show(message,seconds)}; defaults to hs.ui.alert
 
-    init(){start();},    // Spoonfeeder only loads Spoons, so start here
+    // Starts by itself, but only after hs.spoons.use() has applied its `config`.
+    init(){wanted=true;hs.timer.doAfter(0,()=>{if(wanted)start();});},
     start,stop,
     restart(){stop();return start();},
     rescan(){if(watcher)watcher.rescan();},

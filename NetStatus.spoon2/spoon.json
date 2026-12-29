@@ -1,0 +1,6 @@
+{
+    "name": "NetStatus",
+    "author": "Herman",
+    "version": "1.0.0",
+    "description": "A thin line across the top of the screen that shows whether you are online, slow or offline."
+}

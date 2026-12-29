@@ -11,22 +11,16 @@ Shows what you type on screen, for demos and screen recordings, for [Hammerspoon
 
 ## Install
 
-1. Copy `KeyCast.spoon2` into the `Spoons` folder of your Hammerspoon 2 config.
-2. Build the helper that draws the popups (needs Apple's Command Line Tools: `xcode-select --install`):
+Add this to your Hammerspoon 2 `init.js`:
 
-   ```sh
-   cd KeyCast.spoon2/native
-   swiftc -O KeyCastGlass.swift -o KeyCastGlass
-   ```
+```js
+hs.spoons.use("KeyCast", { source: "nimbling/Hammerspoon2" });
+```
 
-3. Load it in your `init.js`:
+The first time you switch it on, it compiles the small Swift helper that draws the popups. That needs Apple's Command Line Tools (`xcode-select --install`). Hammerspoon 2 also needs Accessibility permission.
 
-   ```js
-   hs.spoons.load("KeyCast");
-   ```
-
-Hammerspoon 2 needs Accessibility permission. The helper never reads the keyboard; it only draws the text it is given, and only runs while KeyCast is on.
+The helper never reads the keyboard: it only draws the text it is given, and only runs while KeyCast is on.
 
 ## Settings
 
-Display times and the number of popups are at the top of `init.js`. Font size and darkness are at the top of `native/KeyCastGlass.swift`; rebuild after changing them. In ⌘ and ⌃ combinations, shifted symbols match the U.S. and Dutch keyboard layouts.
+Display times and the number of popups are at the top of `init.js`. Font size and darkness are at the top of `native/KeyCastGlass.swift`; delete `native/KeyCastGlass` after changing them and it is rebuilt. In ⌘ and ⌃ combinations, shifted symbols match the U.S. and Dutch keyboard layouts.

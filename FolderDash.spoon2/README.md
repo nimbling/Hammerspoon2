@@ -8,25 +8,24 @@ Adds a side panel to macOS Open/Save dialogs, for [Hammerspoon 2](https://github
 
 ## Install
 
-1. Copy `FolderDash.spoon2` into the `Spoons` folder of your Hammerspoon 2 config.
-2. Build the helper (needs Apple's Command Line Tools: `xcode-select --install`):
+Add this to your Hammerspoon 2 `init.js`:
 
-   ```sh
-   cd FolderDash.spoon2/native
-   swiftc -O FolderDashDrag.swift -o FolderDashDrag
-   ```
+```js
+hs.spoons.use("FolderDash", { source: "nimbling/Hammerspoon2" });
+```
 
-3. Load it in your `init.js`:
-
-   ```js
-   hs.spoons.load("FolderDash");
-   ```
-
-Hammerspoon 2 needs Accessibility permission.
+The first time, it compiles its small Swift helper on your Mac. That needs Apple's Command Line Tools (`xcode-select --install`). Hammerspoon 2 also needs Accessibility permission.
 
 ## Use
 
 - **♥** favorites, **◔** recents, **⚙︎** colors and excluded apps.
 - Option-click **♥** or **◔** to edit that list as a text file, one folder per line.
 
-Your lists and colors are stored in a `folderdash` folder in your Hammerspoon 2 config, not in the Spoon. Panel side and the number of recents are set near the bottom of `init.js`.
+Your lists and colors are stored in a `folderdash` folder in your Hammerspoon 2 config, not in the Spoon.
+
+## Settings
+
+Pass these with `config`, for example `config: { panelSide: "left" }`:
+
+- `panelSide`: `"right"` (default) or `"left"` of the dialog.
+- `maxRecents`: how many recent folders to keep, 20 by default.

@@ -6,6 +6,7 @@ const LONG = 2.5;   // seconds, words (after the last letter) and keys pressed w
 const MAX_SHOWN = 5; // oldest popup goes first, so fast typing can't fill the screen
 
 const MAX_LETTERS = 40; // longer words show only their end
+const buildHelper = require("./build-helper.js");
 const HELPER = __dirname + "/native/KeyCastGlass"; // draws the popups; font and shade are set in its source
 
 const SYMBOLS = {
@@ -167,7 +168,7 @@ function show() {
     if (tap) return true;
     if (!hs.fs.exists(HELPER) || !startHelper()) {
         hide();
-        toast("KeyCast's helper is missing or not executable; see its README", 5);
+        toast("KeyCast's helper could not start", 5);
         return false;
     }
     readLayout();
@@ -181,7 +182,22 @@ function show() {
     return false;
 }
 
-function toggle() {
+let building = false;
+
+async function toggle() {
+    if (building) return;
+    if (!hs.fs.exists(HELPER)) {
+        building = true;
+        toast("Building KeyCast's helper, one time only…", 4);
+        try {
+            await buildHelper(HELPER + ".swift", HELPER);
+        } catch (error) {
+            toast(`KeyCast: ${error.message}`, 10);
+            return;
+        } finally {
+            building = false;
+        }
+    }
     if (tap) {
         hide();
         toast("Disabling Keypress Show Mode", 2.5);
@@ -195,7 +211,7 @@ let hotkey = null;
 module.exports = {
     // Called by hs.spoons.load(), possibly more than once.
     init() { hotkey ??= hs.hotkey.bind(["ctrl", "cmd", "shift"], "p", toggle); },
-    show, hide, label, showKey,
+    show, hide, toggle, label, showKey,
     isActive: () => !!tap,
     texts: () => rows.map(row => row.text),
     stop() { hide(); hotkey?.destroy(); hotkey = null; },
