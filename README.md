@@ -6,3 +6,7 @@ Useful (to me) Hammerspoon 2 Scripts
 
 # [KeyCast:](https://github.com/nimbling/Hammerspoon2/tree/main/KeyCast.spoon2)
 <a href="https://github.com/nimbling/Hammerspoon2/tree/main/KeyCast.spoon2"><img width="413" height="299" alt="image" src="https://github.com/user-attachments/assets/633d51c4-4588-47ba-ab12-0a1b9aaca665" /></a>
+
+
+# [Nimble Sync](https://github.com/nimbling/Hammerspoon2/tree/main/NimbleSync.spoon2)
+Keeps `~/Dropbox` in sync with your Dropbox, from the menu bar. With a choice of folders, and **Copy Dropbox Link** in Finder. New, so have a backup.

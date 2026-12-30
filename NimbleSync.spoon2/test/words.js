@@ -1,0 +1,15 @@
+"use strict";
+const assert = require("node:assert");
+const { did, will } = require("../words.js");
+const is = (a, text) => assert.equal(did(a), text);
+is({ do: "moveRemote", from: "foo.mp4", to: "bar.mp4" }, "foo.mp4 renamed to bar.mp4");
+is({ do: "moveLocal", from: "a/foo.mp4", to: "a/bar.mp4" }, "a/foo.mp4 renamed to bar.mp4");
+is({ do: "moveRemote", from: "foo.mp4", to: "map/foo.mp4" }, "foo.mp4 moved to map");
+is({ do: "moveRemote", from: "map/foo.mp4", to: "foo.mp4" }, "map/foo.mp4 moved to the top folder");
+is({ do: "moveRemote", from: "foo.mp4", to: "map/bar.mp4" }, "foo.mp4 moved to map/bar.mp4");
+is({ do: "trashLocal", path: "DERP.mp4" }, "Moved to Trash: DERP.mp4");
+is({ do: "upload", path: "a", from: "a", replaces: null }, "Uploaded: a");
+is({ do: "upload", path: "a", from: "a", replaces: "r1" }, "Updated on Dropbox: a");
+is({ do: "download", path: "a", replaces: "h" }, "Updated on this Mac: a");
+assert.equal("Could not " + will({ do: "deleteRemote", path: "map", dir: true, files: 3 }), "Could not delete from Dropbox: map/ (3 files)");
+console.log("words: all cases passed");
