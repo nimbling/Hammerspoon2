@@ -11,7 +11,7 @@ function did(a) {
         case "download": return `${a.replaces === null ? "Downloaded" : "Updated on this Mac"}: ${path}`;
         case "mkdirRemote": return `Created folder on Dropbox: ${a.path}/`;
         case "mkdirLocal": return `Created folder on this Mac: ${a.path}/`;
-        case "deleteRemote": return `Deleted from Dropbox: ${path}`;
+        case "deleteRemote": return `Also deleted on Dropbox: ${path}`;
         case "trashLocal": return `Moved to Trash: ${path}`;
         case "renameLocal": return `Changed on both sides, kept both: ${a.from} renamed to ${nameOf(a.to)}`;
         default: { // moves

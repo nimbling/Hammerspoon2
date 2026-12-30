@@ -22,4 +22,5 @@ console.log("paths: all cases passed");
 
 require("./words.js");
 require("./selection.js");
+require("./maestral.js");
 require("./plan.js");

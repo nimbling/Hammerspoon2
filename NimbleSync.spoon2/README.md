@@ -28,11 +28,15 @@ It doesn't have online-only files, badges in Finder, or support for more than on
    ```
 
 3. Choose **Log in to Dropbox…** from the menu bar icon.
-4. Choose **Start syncing**, or choose folders first. Nothing is synced before that.
+4. Choose your folders, or **Sync everything**. Nothing is synced before that.
 
-If `~/Dropbox` already has your files, they are compared, not downloaded again.
+If `~/Dropbox` already has your files, they are compared, not downloaded again. If you used Maestral, the folder window has a button to leave out the same folders.
 
 The login is kept in your Keychain. The file list, log and report are in `~/Library/Application Support/NimbleSync`. Nothing is sent anywhere but to Dropbox.
+
+## Remove
+
+Choose **Log out** from the menu and take Nimble Sync out of your Hammerspoon config. Your files stay. To remove its own data too, delete `~/Library/Application Support/NimbleSync`, `Nimble Sync Finder` from the Applications folder in your home folder, and `~/.local/bin/nimble-sync`. If your Hammerspoon config is in Dropbox, don't delete the Spoon while another Mac uses it.
 
 ## Leaving files out
 
@@ -66,6 +70,10 @@ Right-click a file or folder in Finder, then **Copy Dropbox Link**. Anyone with 
 
 The menu item comes from a small Finder extension. Choose **Add Copy Dropbox Link to Finder…** from the menu to install it. It is built on your own Mac from the source in `finder/`, so macOS doesn't show a warning about a downloaded app. That needs Apple's Command Line Tools, which are offered if you don't have them. To remove it, delete `Nimble Sync Finder` from the Applications folder in your home folder.
 
+## Command line
+
+`bin/nimble-sync` tells scripts whether syncing is healthy, waits until a folder is on Dropbox, and makes links. See [COMMAND-LINE.md](COMMAND-LINE.md).
+
 ## Trial run
 
 `trial.js` shows what the first sync of another folder would do. It only reads:
@@ -86,9 +94,11 @@ The result is in `trial.txt`, next to the log.
 | `folders.js` | Which folders are switched off, and switching them |
 | `picker.js`, `picker.html` | The window for choosing folders |
 | `selection.js` | Which boxes are ticked. A pure function, also used in the window |
+| `cli.js`, `bin/nimble-sync` | The command line |
 | `links.js` | Share links |
 | `finder/` | The Finder extension, and the script that builds it |
 | `trial.js` | Trial run that changes nothing |
+| `maestral.js` | Reads which folders Maestral left out |
 | `account.js` | Photo, plan and storage for the menu |
 | `words.js` | How actions read in the menu and log |
 | `execute.js` | Carries out the plan, checking each file again first |

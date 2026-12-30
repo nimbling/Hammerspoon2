@@ -331,6 +331,40 @@ const tests = {
         }
         await sh(`rm -r "deel & co" deel-link; echo x > deel-klaar`); await settle(); await sh(`rm deel-klaar`); await settle();
     },
+    async "first start"() {
+        const { openPicker, closePicker, pickerWeb } = require("../picker.js");
+        const folder = `${TEMP}-nieuw`, remote = there("nieuw"), dialog = hs.ui.dialog, read = hs.fs.read, asked = [];
+        const db = `${hs.fs.homeDirectory().replace(/\/$/, "")}/Library/Application Support/NimbleSync/state-Nimble Sync Test-nieuw.db`;
+        const clear = () => hs.task.runAsync("/bin/rm", ["-rf", folder, db, `${db}-wal`, `${db}-shm`]);
+        const js = (code) => new Promise((done, failed) => pickerWeb().evalJSResult(code, (r, e) => e ? failed(new Error(e)) : done(r)));
+        const seen = () => (hs.fs.list(folder) ?? []).filter((n) => n !== ".DS_Store").sort();
+        await clear();
+        for (const p of ["", "/a", "/B", "/B/x", "/c", "/c/Diep", "/It's"]) await D.call("files/create_folder_v2", { path: remote + p, autorename: false });
+        await settle();
+        try {
+            hs.ui.dialog = () => { const b = { informativeText: (x) => { b.text = x; return b; }, buttons: (x) => { b.titles = x; return b; }, onButton: (f) => { b.press = f; asked.push(b); return b; }, show: () => b }; return b; };
+            hs.fs.read = (p) => p.endsWith("/maestral.ini") ? `[sync]\npath = ${folder}\nexcluded_items = ['/b', '/c/diep', '/weg', "/it's"]\n` : read.call(hs.fs, p);
+            S().use(folder, remote); await ready(); await D.sleep(3);
+            same([S().status().state, seen(), asked.length, asked[0].titles, asked[0].text.includes("Maestral left out 4 items")], ["Paused", [], 1, ["Choose folders…", "Sync everything", "Not now"], true], "nothing before a yes");
+            same((await S().folders.folders({ path: "c" })).map((f) => f.path), ["c/Diep"], "one folder at a time");
+            openPicker((what, args) => S().folders[what](args)); await D.sleep(3);
+            const look = () => js(`return [document.getElementById("same").hidden, document.getElementById("same").textContent, document.getElementById("go").textContent, document.getElementById("note").textContent]`);
+            same(await look(), [false, "Untick what Maestral left out (4)", "Start syncing", "Everything comes to this Mac"], "window, nothing unticked by itself");
+            await js(`document.getElementById("same").click(); document.getElementById("go").click()`);
+            for (let i = 0; i < 40 && pickerWeb(); i++) await D.sleep(0.25);
+            ok(!pickerWeb(), "window closes"); await D.sleep(4); await ready();
+            same([seen(), hs.fs.list(`${folder}/c`), S().status().off, S().status().paused], [["a", "c"], [], ["B", "c/Diep", "It's"], false], "left out after a click");
+            await D.call("files/move_v2", { from_path: `${remote}/B`, to_path: `${remote}/B2`, autorename: false }); await D.sleep(3); await S().sync(); await D.sleep(1);
+            same([seen(), S().status().off], [["a", "c"], ["B2", "c/Diep", "It's"]], "still left out after a rename");
+            // Without choosing, Maestral's list has no effect
+            S().use(TEST.folder, TEST.remote); await ready(); await clear();
+            S().use(folder, remote); await ready(); await D.sleep(2);
+            asked[1].press(1); await D.sleep(5); await ready();
+            same([seen(), S().status().off], [["B2", "It's", "a", "c"], []], "everything");
+        }
+        finally { closePicker(); hs.ui.dialog = dialog; hs.fs.read = read; S().use(TEST.folder, TEST.remote); await ready(); await clear(); }
+        await other.remove("nieuw"); await settle();
+    },
     async "nothing outside the test folder"() {
         for (const [endpoint, args] of [["files/delete_v2", { path: "/Scripts" }], ["files/delete_v2", { path: S().remote }], ["files/delete_v2", { path: `${S().remote}/../Scripts` }],
             ["files/move_v2", { from_path: there("hier.txt"), to_path: "/hier.txt" }], ["files/create_folder_v2", { path: "/Nimble Sync Test 2" }], ["files/permanently_delete", { path: there("hier.txt") }]]) {

@@ -8,6 +8,7 @@
 html, body { height: 100%; margin: 0; }
 body { font: 13px/1.4 -apple-system, sans-serif; background: Canvas; color: CanvasText; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; cursor: default; }
 header { padding: 16px 20px 12px; }
+#same { margin-top: 10px; }
 h1 { font-size: 15px; margin: 0 0 2px; }
 p { margin: 0; }
 .soft { color: var(--soft); }
@@ -24,6 +25,7 @@ main { flex: 1; overflow: auto; border-block: 1px solid var(--line); padding: 6p
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .off .name, .off .folder { opacity: .5; }
 .size { font-variant-numeric: tabular-nums; color: var(--soft); flex: none; }
+progress { width: 220px; margin-top: 12px; accent-color: var(--blue); }
 .empty { padding: 40px 20px; text-align: center; color: var(--soft); }
 footer { padding: 12px 20px; display: flex; align-items: center; gap: 8px; min-height: 52px; }
 footer p { flex: 1; min-width: 0; }
@@ -42,7 +44,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid color-mix(in srgb
 .sure .warn { color: var(--warn); margin-top: 8px; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .open svg { transition: none; } }
 </style>
-<header><h1 id="title">Folders on this Mac</h1><p class="soft" id="intro">Unticked folders stay on Dropbox only.</p></header>
+<header><h1 id="title">Folders on this Mac</h1><p class="soft" id="intro">Unticked folders stay on Dropbox only.</p><button class="plain" id="same" hidden></button></header>
 <main id="main"><p class="empty">Loading folders…</p></main>
 <footer><p id="note" class="soft" role="status"></p><button class="plain" id="back">Cancel</button><button class="main" id="go" disabled>Continue</button></footer>
 <script>/*SELECTION*/</script>
@@ -58,6 +60,7 @@ function reply(id, answer, error) { const w = waiting.get(id); waiting.delete(id
 const folders = new Map(); // path -> the folders directly inside it
 const open = new Set();
 let before, off, plan = null, listTop = 0;
+let first = false; // nothing was ever synced: this window starts it
 
 const size = (n) => { for (const [u, s] of [["GB", 1024 ** 3], ["MB", 1024 ** 2], ["KB", 1024]]) if (n >= s) return (n / s).toFixed(n / s < 10 ? 1 : 0) + " " + u; return n ? n + " B" : "Empty"; };
 const count = (n, one, more = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : more}`;
@@ -74,8 +77,8 @@ function row(f, depth) {
     box.addEventListener("change", () => { off = Selection.set(off, f.path, state !== "on", (p) => (folders.get(p) ?? []).map((x) => x.path)); draw(f.path, "input"); });
     const more = el("button", { className: "open", disabled: !f.more, ariaLabel: `Show folders in ${f.name}` }, svg(CHEVRON));
     more.setAttribute("aria-expanded", open.has(f.path));
-    more.addEventListener("click", async () => { if (open.has(f.path)) open.delete(f.path); else { await load(f.path); open.add(f.path); } draw(f.path, ".open"); });
-    const line = el("div", { className: "row" + (state === "off" ? " off" : ""), title: count(f.files, "file") }, more, el("label", {}, box, svg(FOLDER), el("span", { className: "name", textContent: f.name })), el("span", { className: "size", textContent: size(f.size) }));
+    more.addEventListener("click", async () => { if (open.has(f.path)) open.delete(f.path); else { await load(f.path); if (folders.get(f.path).length) open.add(f.path); else f.more = false; } draw(f.path, ".open"); });
+    const line = el("div", { className: "row" + (state === "off" ? " off" : ""), title: f.files === null ? "" : count(f.files, "file") }, more, el("label", {}, box, svg(FOLDER), el("span", { className: "name", textContent: f.name })), el("span", { className: "size", textContent: f.size === null ? "" : size(f.size) }));
     line.style.setProperty("--depth", depth);
     line.dataset.path = f.path;
     return line;
@@ -92,6 +95,7 @@ function draw(path, what) {
     if (d.off.length) parts.push(`Remove: ${count(d.off.length, "folder")}`);
     if (d.on.length) parts.push(`Download: ${count(d.on.length, "folder")}`);
     $("note").textContent = parts.length ? parts.join(". ") : off.size ? `On Dropbox only: ${count(off.size, "folder")}` : "All folders are on this Mac";
+    if (first) { $("note").textContent = off.size ? `On Dropbox only: ${count(off.size, "folder")}` : "Everything comes to this Mac"; $("go").disabled = false; $("go").textContent = "Start syncing"; return; }
     $("go").disabled = !parts.length;
     $("go").textContent = d.on.length && !d.off.length ? "Download" : "Continue";
 }
@@ -116,6 +120,7 @@ function show(p) {
     const stop = p && (p.blocked.length || p.noRoom);
     $("title").textContent = !p ? "Folders on this Mac" : p.blocked.length ? "Not uploaded yet" : p.noRoom ? "Not enough disk space" : "Please confirm";
     $("intro").hidden = !!p;
+    $("same").hidden = !!p || !suggested.length;
     $("back").textContent = p ? "Back" : "Cancel";
     $("go").hidden = !!stop;
     if (p) $("go").textContent = "Move to Trash";
@@ -136,6 +141,11 @@ const apply = (onlyHere) => ask("apply", { off: [...off.values()], onlyHere });
 $("go").addEventListener("click", () => plan
     ? busy("Moving to the Trash…", () => apply(plan.onlyHere))
     : busy("Checking…", async () => {
+        if (reading) {
+            $("main").replaceChildren(el("p", { className: "empty" }, el("span", { id: "wait", textContent: "Reading your Dropbox…" }), el("br"), el("progress", { ariaLabel: "Reading your Dropbox" })));
+            await reading;
+        }
+        if (first) off = Selection.make(await ask("real", { paths: [...off.values()] }));
         const p = await ask("preview", { off: [...off.values()] });
         if (!p.off.some((f) => f.here) && !p.noRoom) return apply([]); // nothing goes to the Trash
         show(p);
@@ -143,8 +153,41 @@ $("go").addEventListener("click", () => plan
     }));
 addEventListener("keydown", (e) => { if (e.key === "Escape") $("back").click(); });
 
+// The first time, sizes and the final check need the complete list. You can choose while that is being read
+let suggested = []; // what Maestral leaves out here
+$("same").addEventListener("click", () => { off = Selection.make([...off.values(), ...suggested]); draw(); });
+let reading = null; // promise until the list is complete
+async function readRest() {
+    const show = async () => {
+        const p = await ask("progress").catch(() => null);
+        if (!reading || !p?.reading) return;
+        const text = `Reading your Dropbox: ${count(p.items, "item")} so far`;
+        if ($("wait")) $("wait").textContent = text;
+        else if (!plan && !off.size) $("note").textContent = text;
+    };
+    const timer = setInterval(show, 700);
+    try {
+        if (!await ask("whole")) return;
+        off = Selection.make(await ask("real", { paths: [...off.values()] })); // Maestral may name folders that are gone
+        for (const path of [...folders.keys()]) folders.set(path, await ask("folders", { path }));
+    }
+    finally { reading = null; clearInterval(timer); }
+    if (!plan && !$("wait")) draw();
+}
 (async () => {
-    try { before = off = Selection.make(await ask("chosen")); await load(""); draw(); }
+    try {
+        before = Selection.make(await ask("chosen"));
+        off = new Map(before);
+        const start = await ask("start");
+        first = start.first;
+        suggested = start.maestral;
+        await load("");
+        draw();
+        $("same").textContent = `Untick what Maestral left out (${suggested.length})`;
+        $("same").hidden = !suggested.length;
+        reading = readRest();
+        reading.catch((e) => { $("note").textContent = e.message; });
+    }
     catch (e) { $("main").replaceChildren(el("p", { className: "empty", textContent: e.message })); }
 })();
 </script>

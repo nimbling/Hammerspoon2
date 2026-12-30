@@ -2,7 +2,7 @@
 // Lists and hashes local files, in other processes so Hammerspoon stays responsive.
 // A hash is kept with the file's size, times and inode; while those stay the same it isn't read again.
 const { key, neverSynced } = require("./paths.js");
-const RCLONE = ["/opt/homebrew/bin/rclone", "/usr/local/bin/rclone"].find((p) => hs.fs.exists(p));
+const rclone = () => ["/opt/homebrew/bin/rclone", "/usr/local/bin/rclone"].find((p) => hs.fs.exists(p)); // looked up each time: it may be installed later
 const QUIET = 2; // seconds a file must be left alone before it counts as finished
 let scans = 0;
 const quote = (s) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -10,14 +10,15 @@ const isThere = (full) => hs.fs.exists(full) || hs.fs.isSymlink(full);
 
 // Hashes files by reading them. Gives a Map of path -> { hash, mtime }; a file that is gone by now is missing from it
 async function hashFiles(root, stateDir, paths) {
-    if (!RCLONE) throw new Error("rclone is not installed: brew install rclone");
+    const program = rclone();
+    if (!program) throw new Error("rclone is not installed: brew install rclone");
     const out = new Map();
     if (!paths.length) return out;
     const id = `${Date.now()}-${++scans}`; // these can overlap, so each has its own files
     const list = `${stateDir}/scan-${id}.txt`, json = `${stateDir}/scan-${id}.json`;
     try {
         hs.fs.write(list, paths.join("\n") + "\n");
-        await hs.task.runAsync("/bin/sh", ["-c", `${quote(RCLONE)} lsjson -R --files-only --hash --hash-type dropbox --no-mimetype --skip-links --config /dev/null --files-from-raw ${quote(list)} ${quote(root)} > ${quote(json)}`]);
+        await hs.task.runAsync("/bin/sh", ["-c", `${quote(program)} lsjson -R --files-only --hash --hash-type dropbox --no-mimetype --skip-links --config /dev/null --files-from-raw ${quote(list)} ${quote(root)} > ${quote(json)}`]);
         for (const f of JSON.parse(hs.fs.read(json))) out.set(f.Path, { hash: f.Hashes?.dropbox ?? null, mtime: f.ModTime });
         return out;
     }
@@ -92,4 +93,4 @@ async function scan(root, stateDir, { parts = null, cache = null, skipHash = () 
     return { items, links, unfinished, hidden, read: toRead.length };
 }
 
-module.exports = { scan, hashFiles, isThere, QUIET };
+module.exports = { rclone, scan, hashFiles, isThere, QUIET };

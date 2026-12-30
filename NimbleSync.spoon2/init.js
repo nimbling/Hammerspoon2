@@ -10,13 +10,16 @@ const { key, neverSynced, parseIgnore } = require("./paths.js");
 const { plan, scope } = require("./plan.js");
 const { openStore } = require("./store.js");
 const dropbox = require("./dropbox.js");
-const { scan, isThere } = require("./local.js");
+const { scan, isThere, rclone } = require("./local.js");
 const { did, will } = require("./words.js");
 const { folderChoice } = require("./folders.js");
+const { leftOut } = require("./maestral.js");
+const Selection = require("./selection.js");
 const { openPicker, closePicker } = require("./picker.js");
 const { portrait, storage, plan: planName } = require("./account.js");
 const { execute } = require("./execute.js");
 const { linkMaker } = require("./links.js");
+const { commandLine } = require("./cli.js");
 
 const HOME = hs.fs.homeDirectory().replace(/\/$/, "");
 const STATE = `${HOME}/Library/Application Support/NimbleSync`; // per Mac, never synced
@@ -122,9 +125,10 @@ async function rebuild() {
 async function pull(mine) {
     const first = store.get("complete") !== "1";
     let count = 0, page = null;
+    const follow = (p) => { for (const e of p.entries) if (e[".tag"] === "folder") choice.follow((e.path_display ?? e.path_lower).slice(spoon.remote.length + 1), e.id); };
     const take = (p) => {
         store.apply(p);
-        for (const e of p.entries) if (e[".tag"] === "folder") choice.follow((e.path_display ?? e.path_lower).slice(spoon.remote.length + 1), e.id);
+        follow(p);
         if (first) { everything = true; return; }
         for (const e of p.entries) mark((e.path_display ?? e.path_lower).slice(spoon.remote.length + 1));
         count += p.entries.length;
@@ -139,7 +143,7 @@ async function pull(mine) {
     }
     if (mine !== run) return 0;
     if (page) take(page);
-    else { page = await rebuild(); everything = true; }
+    else { page = await rebuild(); if (mine !== run) return 0; follow(page); everything = true; }
     while (page.has_more) {
         if (mine !== run) return 0;
         page = await dropbox.call("files/list_folder/continue", { cursor: page.cursor });
@@ -303,7 +307,12 @@ async function look(mine, reread) {
 }
 
 const OTHERS = { "com.getdropbox.dropbox": "Dropbox", "com.samschott.maestral": "Maestral" };
-const otherClient = () => Object.entries(OTHERS).find(([id]) => hs.application.matchingBundleID(id))?.[1] ?? null;
+async function otherClient() {
+    const app = Object.entries(OTHERS).find(([id]) => hs.application.matchingBundleID(id))?.[1];
+    if (app) return app;
+    // Started from a terminal, Maestral has no window or bundle
+    return hs.task.runAsync("/usr/bin/pgrep", ["-f", "^[^ ]*(aestral|ython)[^ ]* .*(--frozen-daemon|start_maestral_daemon)"]).then(({ stdout }) => stdout.trim() ? "Maestral" : null, () => null);
+}
 
 // Looks, acts, and looks again until nothing is left to do.
 // retry: also try again what recently failed. full: look at everything. reread: and read every file again
@@ -311,7 +320,8 @@ async function sync({ retry: retryNow = false, full = false, reread = false } = 
     if (!store || !account) return "Not logged in";
     if (store.get("paused") === "1") { setState("Paused"); return "Paused"; }
     if (full) everything = true;
-    const other = otherClient();
+    const start = run, other = await otherClient();
+    if (start !== run) return "Stopped";
     if (other) {
         if (!state.startsWith("Stopped")) { log(`Stopped, because ${other} is running`); hs.notify.show("Nimble Sync stopped", `${other} is running. Quit it first: two apps syncing the same folder damage each other's work`); }
         setState(`Stopped: quit ${other} first`);
@@ -379,6 +389,37 @@ async function sync({ retry: retryNow = false, full = false, reread = false } = 
     }
 }
 
+// Is this folder or file the same here and in Dropbox, right now? path: inside the synced folder, or "" for everything
+function compare(path) {
+    return alone(async (mine) => {
+        loadIgnore();
+        await pull(mine);
+        const found = await scan(spoon.folder, STATE, { parts: path ? [path] : null, cache: store.hashes, skipHash: ignored });
+        const mineAre = new Map(found.items.map((i) => [key(i.path), i])), waiting = [], left = new Set([...found.links, ...found.hidden].map(key));
+        const say = (p, why) => { waiting.push({ path: p, why }); };
+        let files = 0;
+        for (const [k, i] of mineAre) {
+            if (ignored(i.path, i.dir)) continue;
+            const row = store.one(i.path);
+            if (!row) say(i.path, "not on Dropbox yet");
+            else if (!!row.dir !== i.dir || (row.hash ?? null) !== i.hash) say(i.path, "different on Dropbox");
+            else if (!i.dir) files++;
+        }
+        for (const row of path ? store.tree(path) : store.all().values())
+            if (!mineAre.has(row.key) && !left.has(row.key) && !row.symlink && !ignored(row.path, !!row.dir) && !neverSynced(row.path)) say(row.path, "not on this Mac yet");
+        for (const p of found.unfinished) say(p, "still being written");
+        if (path && !mineAre.size && !waiting.length) throw new Error(`${path} is not synced: it is left out, or a link`);
+        const under = key(path) + "/";
+        return { path, files, waiting, same: !waiting.length, problems: [...problems.values()].filter((p) => !path || key(p.path) === key(path) || key(p.path).startsWith(under)) };
+    });
+}
+const cli = commandLine({ status: () => spoon.status(), sync: (o) => sync(o), pause: (yes) => pause(yes), linkFor: (p) => { if (!links) throw new Error("Not logged in to Dropbox"); return links.linkFor(p); }, compare, other: otherClient, logFile: LOG,
+    inside: (full) => {
+        if (full === spoon.folder) return "";
+        if (!full.startsWith(spoon.folder + "/")) throw new Error(`${full} is not in ${spoon.folder}`);
+        return full.slice(spoon.folder.length + 1);
+    } });
+
 // Runs something that must not happen during a sync
 async function alone(work) {
     const mine = run;
@@ -388,18 +429,59 @@ async function alone(work) {
     try { return await work(mine); }
     finally { if (mine === run) { busy = false; if (again) soon(); } }
 }
+const isFirst = () => !!store && store.get("welcomed") === "1" && store.get("started") !== "1" && !store.baseFiles();
+const isEmpty = () => !(hs.fs.list(spoon.folder) ?? []).some((n) => !neverSynced(n));
+const MAESTRAL = `${HOME}/Library/Application Support/maestral/maestral.ini`;
+const fromMaestral = () => hs.fs.exists(MAESTRAL) ? leftOut(hs.fs.read(MAESTRAL) ?? "", spoon.folder) : [];
+async function freeSpace() {
+    const { stdout } = await hs.task.runAsync("/bin/df", ["-k", spoon.folder]);
+    return Number(stdout.trim().split("\n").pop().split(/\s+/)[3]) * 1024;
+}
+// The complete list, which the first sync needs. For choosing folders, the list of one folder at a time is enough
+const firstList = () => alone((mine) => pull(mine)).finally(() => { if (store?.get("paused") === "1") setState("Paused"); });
 const folders = {
-    chosen: async () => {
-        // Before the first sync there is no list to choose from yet
-        if (store.get("complete") !== "1") await alone((mine) => pull(mine)).finally(() => { if (store?.get("paused") === "1") setState("Paused"); });
-        return choice.chosen();
+    chosen: () => choice.chosen(),
+    // first: nothing was ever synced. maestral: what it leaves out here, for a button. It's never used without a click
+    start: () => ({ first: isFirst(), maestral: isFirst() ? fromMaestral() : [] }),
+    // The folders among these that exist on Dropbox, with their real names
+    real: ({ paths }) => paths.map((p) => store.one(p)).filter((r) => r?.dir).map((r) => r.path),
+    progress: () => ({ reading: store.get("complete") !== "1", items: store.count() }),
+    // Waits for the complete list. Gives false if it was there already
+    whole: async () => {
+        if (store.get("complete") === "1") return false;
+        await firstList();
+        return true;
     },
-    folders: ({ path }) => choice.folders(path),
-    preview: async ({ off }) => { await sync({ retry: true }); return alone(async (mine) => { loadIgnore(); await pull(mine); return choice.preview(off); }); },
+    // Without the complete list: straight from Dropbox, without sizes
+    async folders({ path }) {
+        if (store.get("complete") === "1") return choice.folders(path);
+        const found = [];
+        let page = await dropbox.call("files/list_folder", { path: spoon.remote + (path && `/${path}`), recursive: false, limit: 2000 });
+        for (;;) {
+            for (const e of page.entries) if (e[".tag"] === "folder") found.push({ path: e.path_display.slice(spoon.remote.length + 1), name: e.name, files: null, size: null, more: true });
+            if (!page.has_more) break;
+            page = await dropbox.call("files/list_folder/continue", { cursor: page.cursor });
+        }
+        return found.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+    },
+    preview: async ({ off }) => { await sync({ retry: true }); return alone(async (mine) => { loadIgnore(); await pull(mine); 
+        const p = await choice.preview(off);
+        // The first time everything else is downloaded too, unless files are here already
+        if (isFirst() && isEmpty()) {
+            const out = Selection.make(off), free = await freeSpace();
+            let need = 0;
+            for (const row of store.all().values()) if (!row.dir && !Selection.isOff(out, row.path) && !ignored(row.path, false)) need += row.size ?? 0;
+            if (need > free - 1024 ** 3) p.noRoom = { need, free };
+        }
+        return p;
+    }); },
     apply: async ({ off, onlyHere }) => {
+        // Another app would take a folder that leaves this Mac for a deletion, and delete it from Dropbox
+        const other = await otherClient();
+        if (other) throw new Error(`Quit ${other} first. It would delete these folders from Dropbox`);
         const { on, failed } = await alone(async (mine) => { loadIgnore(); await pull(mine); return choice.apply(off, onlyHere); });
         on.forEach(mark);
-        sync();
+        if (isFirst()) pause(false); else sync(); // choosing folders was the first step of starting
         if (failed.length) throw new Error(`Could not move to the Trash: ${failed.join(", ")}`);
         return true;
     },
@@ -466,6 +548,14 @@ async function copyLinks(paths) {
 
 // ---- Login ----
 function login() {
+    if (!rclone()) {
+        hs.ui.dialog("Nimble Sync needs rclone")
+            .informativeText("It uses rclone to read and compare the files on this Mac. Run this in Terminal, then log in:\n\nbrew install rclone")
+            .buttons(["Copy command", "Cancel"])
+            .onButton((i) => { if (i === 0) hs.pasteboard.writeString("brew install rclone"); })
+            .show();
+        return;
+    }
     hs.ui.dialog("Connect Nimble Sync to Dropbox")
         .informativeText("Your browser opens so you can approve access. The login is stored in your Keychain.")
         .buttons(["Log in", "Paste a code instead", "Cancel"])
@@ -493,18 +583,16 @@ async function completeLogin(code, state) {
 
 // Nothing is synced until you say so
 async function welcome() {
-    const { used } = await dropbox.call("users/get_space_usage");
-    const { stdout } = await hs.task.runAsync("/bin/df", ["-k", spoon.folder]);
-    const free = Number(stdout.trim().split("\n").pop().split(/\s+/)[3]) * 1024;
-    const empty = !(hs.fs.list(spoon.folder) ?? []).some((n) => !neverSynced(n));
-    const fits = !empty || used < free - 1024 ** 3;
+    const { used } = await dropbox.call("users/get_space_usage"), free = await freeSpace();
+    const fits = !isEmpty() || used < free - 1024 ** 3;
     const gb = (n) => `${(n / 1024 ** 3).toFixed(1)} GB`;
-    const choose = () => { openPicker((what, args) => folders[what](args)); };
-    const does = fits ? [["Start syncing", () => { pause(false); }], ["Choose folders first", choose], ["Not now", () => {}]] : [["Choose folders", choose], ["Not now", () => {}]];
+    const old = fromMaestral().length;
+    const does = [["Choose folders…", () => { openPicker((what, args) => folders[what](args)); }], ...(fits ? [["Sync everything", () => { pause(false); }]] : []), ["Not now", () => {}]];
     hs.ui.dialog("Start syncing with Dropbox?")
         .informativeText(`${spoon.folder} and ${spoon.remote ? `Dropbox${spoon.remote}` : `your whole Dropbox (${gb(used)})`} will be kept the same. This Mac has ${gb(free)} free.\n\n`
-            + (fits ? "" : "That is not enough for everything, so choose which folders you want here. ")
-            + "Quit other apps that sync this folder first. When you're ready, choose Resume from the menu.")
+            + (fits ? "" : "That is not enough for everything, so choose which folders you want here.\n\n")
+            + (old ? `Maestral left out ${old} ${old === 1 ? "item" : "items"} on this Mac. You can use that under Choose folders.\n\n` : "")
+            + "Quit other apps that sync this folder first.")
         .buttons(does.map(([title]) => title))
         .onButton((i) => { does[i]?.[1](); })
         .show();
@@ -512,15 +600,57 @@ async function welcome() {
 
 // Builds the Finder extension on this Mac, so macOS doesn't treat it as a download
 const FINDER_APP = `${HOME}/Applications/Nimble Sync Finder.app`;
+const FINDER_ID = "com.nimbling.nimble-sync.finder.menu";
+let finder = null; // none, building, off, asleep (turned on, but Finder hasn't loaded it) or on
+async function checkFinder() {
+    if (finder === "building") return finder;
+    if (!hs.fs.exists(FINDER_APP)) return finder = "none";
+    const out = (program, ...args) => hs.task.runAsync(program, args).then((r) => r.stdout.trim(), () => "");
+    if (!(await out("/usr/bin/pluginkit", "-m", "-i", FINDER_ID)).startsWith("+")) return finder = "off";
+    return finder = await out("/usr/bin/pgrep", "-f", "FinderMenu.appex/Contents/MacOS/") ? "on" : "asleep";
+}
 async function addToFinder() {
+    if (finder === "building") return;
     try { await hs.task.runAsync("/usr/bin/xcode-select", ["-p"]); }
     catch {
         hs.task.runAsync("/usr/bin/xcode-select", ["--install"]).catch(() => {});
         return toast("This needs Apple's Command Line Tools. Install them, then choose this again");
     }
-    toast("Building the Finder extension…");
-    try { await hs.task.runAsync("/bin/bash", [`${__dirname}/finder/build.sh`], { environment: { HOME, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" } }); toast("Copy Dropbox Link is now in Finder's right-click menu"); }
-    catch (e) { fail("Finder extension", new Error(e.stderr?.trim().split("\n").pop() || errorText(e))); toast("Could not build the Finder extension. See the activity log"); }
+    finder = "building";
+    toast("Adding Copy Dropbox Link to Finder. The first time this can take a minute");
+    let problem = null;
+    try { await hs.task.runAsync("/bin/bash", [`${__dirname}/finder/build.sh`], { environment: { HOME, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" } }); }
+    catch (e) { problem = e.stderr?.trim().split("\n").slice(-3).join(" ") || errorText(e); }
+    finder = null;
+    for (let i = 0; i < 10 && await checkFinder() !== "on"; i++) await dropbox.sleep(1);
+    log(problem ? `ERROR Finder extension: ${problem}` : `Finder extension: ${finder}`);
+    if (finder === "on") return toast("Right-click something in your Dropbox folder: Copy Dropbox Link is there");
+    if (finder === "asleep") {
+        hs.ui.dialog("Restart Finder?").informativeText("Copy Dropbox Link is installed, but Finder hasn't loaded it yet. Restarting Finder closes no files. Your Finder windows come back.")
+            .buttons(["Restart Finder", "Later"]).onButton((i) => { if (i === 0) restartFinder(); }).show();
+        return;
+    }
+    if (finder === "off") {
+        toast("Turn on Nimble Sync in the list of Finder extensions");
+        return hs.task.runAsync("/usr/bin/open", ["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"]).catch(() => {});
+    }
+    toast("Could not add Copy Dropbox Link. The activity log says why");
+}
+async function restartFinder() {
+    await hs.task.runAsync("/usr/bin/killall", ["Finder"]).catch(() => {});
+    for (let i = 0; i < 15 && await checkFinder() !== "on"; i++) await dropbox.sleep(1);
+    log(`Finder extension after restarting Finder: ${finder}`);
+}
+
+// Makes the command nimble-sync available in Terminal
+const COMMAND = `${HOME}/.local/bin/nimble-sync`;
+async function addCommand() {
+    try {
+        await hs.task.runAsync("/bin/mkdir", ["-p", `${HOME}/.local/bin`]);
+        await hs.task.runAsync("/bin/ln", ["-sfn", `${__dirname}/bin/nimble-sync`, COMMAND]);
+        toast("nimble-sync is ready in ~/.local/bin");
+    }
+    catch (e) { fail("Installing the command", e); }
 }
 
 // ---- Start and stop ----
@@ -535,9 +665,15 @@ async function begin() {
         // The Dropbox app keeps its files elsewhere and leaves a link here
         if (hs.fs.isSymlink(spoon.folder)) { setState(`Stopped: ${spoon.folder} is a link, probably from the Dropbox app`); return; }
         const isNew = store.get("complete") !== "1" && !store.baseFiles() && store.get("welcomed") !== "1";
-        if (isNew) { store.set("welcomed", "1"); store.set("paused", "1"); }
+        if (isNew) {
+            store.set("welcomed", "1");
+            store.set("paused", "1");
+        }
         if (!hs.fs.exists(spoon.folder) && !store.base().size) hs.fs.mkdir(spoon.folder);
-        if (isNew) welcome().catch((e) => fail("First start", e));
+        if (isNew) {
+            welcome().catch((e) => fail("First start", e));
+            firstList().catch((e) => { if (mine === run) fail("Reading Dropbox", e); }); // only reads, and saves waiting later
+        }
         watchLocal();
         everything = true; // anything may have changed while this wasn't running
         await sync();
@@ -585,8 +721,14 @@ function menu() {
         { title: "Sync now", disabled: busy || !account || paused, fn: () => { sync({ retry: true, full: true }).then(toast); } },
         { title: "Choose folders…", disabled: !account, fn: () => { openPicker((what, args) => folders[what](args)); } },
         ...stranded.map((path) => ({ title: `Not synced: ${path} is unticked, but exists on this Mac`, fn: () => { reveal(path); } })),
-        ...(hs.fs.exists(FINDER_APP) ? [] : [{ title: "Add Copy Dropbox Link to Finder…", fn: () => { addToFinder(); } }]),
-        { title: paused ? "Resume" : "Pause", disabled: !account, fn: () => { pause(!paused); } },
+        ...({
+            none: [{ title: "Add Copy Dropbox Link to Finder…", fn: () => { addToFinder(); } }],
+            building: [{ title: "Adding Copy Dropbox Link to Finder…", disabled: true }],
+            off: [{ title: "Turn on Copy Dropbox Link in Finder…", fn: () => { addToFinder(); } }],
+            asleep: [{ title: "Restart Finder to show Copy Dropbox Link", fn: () => { restartFinder(); } }],
+        }[finder] ?? []),
+        ...(isThere(COMMAND) ? [] : [{ title: "Install nimble-sync command", fn: () => { addCommand(); } }]),
+        isFirst() ? { title: "Start syncing…", disabled: !account, fn: () => { welcome().catch((e) => fail("First start", e)); } } : { title: paused ? "Resume" : "Pause", disabled: !account, fn: () => { pause(!paused); } },
         { title: lastCheck ? `Open report (${lastCheck.toLocaleTimeString()})` : "Open report", disabled: !hs.fs.exists(REPORT), fn: open(REPORT) },
         { title: "Open activity log", disabled: !hs.fs.exists(LOG), fn: open(LOG) },
         { title: "-" },
@@ -596,6 +738,7 @@ function menu() {
 }
 
 function pause(yes) {
+    if (!yes) store.set("started", "1");
     store.set("paused", yes ? "1" : "0");
     log(yes ? "Paused" : "Resumed");
     if (!yes) return sync({ retry: true });
@@ -615,6 +758,7 @@ function ask(a) {
 function start() {
     if (store) return;
     hs.fs.mkdir(STATE);
+    if ((hs.fs.attributes(LOG)?.size ?? 0) > 5e6) hs.fs.write(LOG, hs.fs.read(LOG).slice(-1e6).replace(/^[^\n]*\n/, ""));
     // Left behind if Hammerspoon quit during a scan
     for (const file of hs.fs.list(STATE) ?? []) if (file.startsWith("scan-") || file.startsWith("incoming-")) hs.fs.deletePath(`${STATE}/${file}`);
     dropbox.allowWrites(spoon.remote);
@@ -624,6 +768,7 @@ function start() {
     links = linkMaker({ store, root: spoon.folder, prefix: spoon.remote, isIgnored: ignored, trouble: (path) => problems.get(key(path))?.error,
         isPaused: () => made.get("paused") === "1", stopped: () => store !== made });
     hs.distributednotifications.on(FROM_FINDER, onFinder);
+    checkFinder();
     menubar = hs.menubar.create(false, "NimbleSync");
     icon = HSImage.fromSymbol("arrow.triangle.2.circlepath");
     if (icon) icon.template = true;
@@ -674,11 +819,12 @@ const spoon = {
     init: start,
     start, stop, login, sync, pause,
     shutdown: stop,
-    status: () => ({ folder: spoon.folder, remote: spoon.remote, state: stateText(), offline: offline(), busy, pending: changed.size, account: account?.email ?? null, items: store?.count() ?? null, recent: recent.map((r) => r.text), space, photo: !!photo,
+    status: () => ({ folder: spoon.folder, remote: spoon.remote, state: stateText(), paused: store?.get("paused") === "1", offline: offline(), busy, pending: changed.size, account: account?.email ?? null, items: store?.count() ?? null, recent: recent.map((r) => r.text), space, photo: !!photo,
         problems: [...problems.values()], asking: asking.map((a) => ({ side: a.side, files: a.files })), off: choice?.chosen() ?? [], stranded }),
     // For tests: works on another pair of folders until Hammerspoon starts again
     use: (folder, remote) => { stop(); spoon.folder = folder; spoon.remote = remote; start(); },
-    copyLinks,
+    copyLinks, addToFinder, checkFinder,
+    command: cli.command, answer: cli.answer, // for bin/nimble-sync
     linkFor: (path) => links.linkFor(path), // for tests
     folders, // for tests and other scripts
     woke,

@@ -38,5 +38,10 @@ rm -rf "$APP"
 /usr/bin/ditto "$WORK/app" "$APP"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP"
 /usr/bin/pluginkit -a "$APP/Contents/PlugIns/FinderMenu.appex"
-/usr/bin/pluginkit -e use -i "$ID.menu"
+# macOS registers it a moment later. Turning it on before that has no effect
+for _ in {1..20}; do
+    /usr/bin/pluginkit -e use -i "$ID.menu" || true
+    case "$(/usr/bin/pluginkit -m -i "$ID.menu")" in +*) break ;; esac
+    sleep 0.5
+done
 echo "Installed: $APP"

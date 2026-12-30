@@ -1,0 +1,66 @@
+#!/bin/bash
+# Command line for Nimble Sync. See COMMAND-LINE.md. It asks the running app; it never syncs by itself.
+usage() { cat <<'EOF'
+nimble-sync status [path]              Is syncing healthy? With a path: is that folder or file the same on Dropbox?
+nimble-sync wait [path] [--timeout s]  Wait until it is the same on Dropbox (default: 120 seconds)
+nimble-sync log [path] [-n lines]      Recent activity (default: 20 lines)
+nimble-sync link <path>                Print a share link. Anyone with the link can open it
+nimble-sync sync                       Look at everything now
+nimble-sync pause | resume
+
+--json  with status or wait: answer as JSON
+
+Exit codes: 0 fine, 1 needs attention, 2 not syncing, 3 not finished yet, 64 wrong command
+EOF
+}
+fail() { echo "nimble-sync: $2" >&2; exit "$1"; }
+
+what=${1:-} path='' timeout=120 lines=20 json=false
+[ $# -gt 0 ] && shift
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --timeout) timeout=${2:-}; shift ;;
+        -n) lines=${2:-}; shift ;;
+        --json) json=true ;;
+        -h|--help) usage; exit 0 ;;
+        -?*) fail 64 "unknown option $1" ;;
+        *) [ -z "$path" ] || fail 64 "one path at a time"
+           path=$(/bin/realpath "$1" 2>/dev/null) || fail 64 "no such file or folder: $1" ;;
+    esac
+    shift
+done
+case "$what" in
+    status|wait|log|sync|pause|resume) ;;
+    link) [ -n "$path" ] || fail 64 "link needs a path" ;;
+    ''|help|-h|--help) usage; exit 0 ;;
+    *) usage >&2; exit 64 ;;
+esac
+[[ "$timeout" =~ ^[0-9]+$ && "$lines" =~ ^[0-9]+$ ]] || fail 64 "expected a whole number"
+
+HS2="/Applications/Hammerspoon 2.app/Contents/MacOS/hs2"
+[ -x "$HS2" ] || HS2=$(command -v hs2) || fail 2 "Hammerspoon 2 is not installed"
+ask() { printf '%s\n' "$1" | "$HS2" --no-prompt 2>/dev/null; }
+
+# osascript makes safe JSON of any file name
+args=$(/usr/bin/osascript -l JavaScript -e 'function run(a) { return JSON.stringify({ path: a[1], timeout: Number(a[2]), lines: Number(a[3]), json: a[4] === "true" }) }' x "$path" "$timeout" "$lines" "$json")
+id="$$-$RANDOM$RANDOM" missed=0 sent=false
+while true; do
+    # A reload of Hammerspoon forgets the question. Then it's simply asked again
+    if ! $sent; then ask "hs.spoons.NimbleSync.command('$id', '$what', $args); 1" > /dev/null && sent=true; fi
+    if $sent && answer=$(ask "hs.spoons.NimbleSync.answer('$id')"); then
+        case "$answer" in
+            busy) missed=0 ;;
+            unknown) sent=false ;;
+            *) break ;;
+        esac
+    else
+        sent=false
+        missed=$((missed + 1))
+        [ $missed -lt 40 ] || fail 2 "Nimble Sync does not answer. Is Hammerspoon 2 running, with NimbleSync loaded and hs.ipc.start() in its config?"
+    fi
+    sleep 0.25
+done
+code=${answer%%$'\n'*} text=${answer#*$'\n'}
+[[ "$code" =~ ^[0-9]+$ ]] || fail 2 "unexpected answer: $answer"
+if [ "$code" = 0 ] || [ "$what" = status ] || $json; then printf '%s\n' "$text"; else printf '%s\n' "$text" >&2; fi
+exit "$code"

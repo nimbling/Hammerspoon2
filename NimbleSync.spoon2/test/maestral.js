@@ -1,0 +1,10 @@
+"use strict";
+const assert = require("node:assert");
+const { leftOut } = require("../maestral.js");
+const ini = (path, list) => `[auth]\npath = /no\n\n[sync]\npath = ${path}\nexcluded_items = ${list}\nupload = True\n\n[main]\nexcluded_items = ['/wrong']\n`;
+assert.deepEqual(leftOut(ini("/Users/me/Dropbox", `['/a b', "/it's/x", '/say "hi"', '/tab\\\\slash', '/caf\\xe9']`), "/Users/me/Dropbox"), ["a b", "it's/x", 'say "hi"', "tab\\slash", "caf\u00e9"]);
+assert.deepEqual(leftOut(ini("/Users/me/Dropbox/", "['/a',\n\t'/b']"), "/Users/me/Dropbox"), ["a", "b"]);
+assert.deepEqual(leftOut(ini("/Users/me/Other", "['/a']"), "/Users/me/Dropbox"), []);
+assert.deepEqual(leftOut(ini("/Users/me/Dropbox", "[]"), "/Users/me/Dropbox"), []);
+assert.deepEqual(leftOut("", "/x"), []);
+console.log("maestral: all cases passed");
