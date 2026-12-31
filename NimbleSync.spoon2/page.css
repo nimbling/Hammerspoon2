@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; --line: color-mix(in srgb, CanvasText 12%, transparent); --soft: color-mix(in srgb, CanvasText 62%, transparent); --hover: color-mix(in srgb, CanvasText 6%, transparent); --blue: #0061fe; --warn: #b25000; }
+@media (prefers-color-scheme: dark) { :root { --blue: #4c8dff; --warn: #ffb35c; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 13px/1.4 -apple-system, sans-serif; background: Canvas; color: CanvasText; user-select: none; -webkit-user-select: none; cursor: default; }
+h1 { font-size: 15px; margin: 0 0 2px; }
+p { margin: 0; }
+.soft { color: var(--soft); }
+progress { width: 220px; margin-top: 12px; accent-color: var(--blue); }
+button.main, button.plain { font: inherit; padding: 4px 14px; min-width: 76px; border-radius: 6px; border: 1px solid var(--line); background: color-mix(in srgb, CanvasText 7%, Canvas); color: CanvasText; }
+button.main { background: #0061fe; border-color: transparent; color: #fff; }
+button:active { filter: brightness(.9); }
+button.main:disabled, button.plain:disabled { opacity: .45; }
+button:focus-visible, input:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 1px; }
+.warn { color: var(--warn); }
+[hidden] { display: none !important; }
+input[type=text] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: Canvas; color: CanvasText; }

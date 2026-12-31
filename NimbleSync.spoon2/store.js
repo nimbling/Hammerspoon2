@@ -73,6 +73,8 @@ function openStore(file, prefix = "") {
         get, set, apply,
         // A fresh Dropbox list keeps the base; another account starts without one
         reset: (everything) => transaction(() => db.exec("DELETE FROM remote; DELETE FROM meta WHERE name IN ('cursor', 'complete');" + (everything ? "DELETE FROM base;" : ""))),
+        // Another folder on this Mac: forget everything that was about the old one. The list from Dropbox stays
+        startOver: () => transaction(() => db.exec("DELETE FROM base; DELETE FROM hashes; DELETE FROM meta WHERE name IN ('off', 'welcomed', 'started', 'paused', 'audit'); INSERT OR REPLACE INTO meta VALUES ('new', '1');")),
         base: () => new Map(q.base.all().map((r) => [r.key, { ...r, dir: !!r.dir }])),
         settle: (adopt, forget) => transaction(() => {
             for (const k of adopt) q.adopt.run(k);

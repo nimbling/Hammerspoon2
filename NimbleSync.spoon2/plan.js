@@ -37,8 +37,8 @@ function below(sorted, k) {
 //   isTaken:    (path) -> true if that name exists outside this part
 function plan({ base, local, remote, links = [], unfinished = [], isIgnored = () => false, copyName, limits = LIMITS, part = false, baseFiles, isTaken = () => false }) {
     // A handful of files may really have been deleted; more than that is more likely a folder that isn't there
-    if (!part && base.size > limits.always && !local.length) throw new Error("The local folder is empty or missing. Stopped, so nothing gets deleted from Dropbox");
-    if (!part && base.size > limits.always && !remote.size) throw new Error("Dropbox looks empty. Stopped, so nothing gets deleted on this Mac");
+    if (!part && base.size > limits.always && !local.length) throw new Error("The local folder is empty or missing. Stopped for safety.");
+    if (!part && base.size > limits.always && !remote.size) throw new Error("Dropbox looks empty. Stopped for safety.");
 
     // ---- What takes part ----
     // "Held" paths exist but are left alone on both sides: links, ignored items, names that clash

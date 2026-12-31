@@ -7,9 +7,9 @@ import FinderSync
 final class FinderMenu: FIFinderSync {
     override init() {
         super.init()
-        // In the sandbox NSHomeDirectory() is the extension's own folder, so ask for the real one
-        let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
-        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: home + "/Dropbox", isDirectory: true)]
+        // build.sh writes down which folder it is
+        let folder = Bundle.main.object(forInfoDictionaryKey: "NimbleFolder") as? String ?? ""
+        FIFinderSyncController.default().directoryURLs = folder.isEmpty ? [] : [URL(fileURLWithPath: folder, isDirectory: true)]
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {

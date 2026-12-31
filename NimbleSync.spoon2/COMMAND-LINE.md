@@ -8,7 +8,7 @@ nimble-sync wait "$PROJECT" --timeout 300 || exit 1   # go on only when everythi
 
 ## Install
 
-Nimble Sync has to be running, with `hs.ipc.start()` in your Hammerspoon config. Then choose **Install nimble-sync command** from the menu, or do the same by hand:
+Nimble Sync has to be running, with `hs.ipc.start()` in your Hammerspoon config. Then turn on **Terminal command** in **Settings…**, or do the same by hand:
 
 ```sh
 mkdir -p ~/.local/bin
@@ -63,4 +63,4 @@ Errors go to stderr, so `url=$(nimble-sync link file.zip)` only ever holds a lin
 | `maestral sharelink create <path>` | `nimble-sync link <path>` |
 | `maestral pause`, `maestral resume` | `nimble-sync pause`, `nimble-sync resume` |
 | `maestral start`, `maestral stop` | Not needed: it runs inside Hammerspoon |
-| `maestral excluded` | **Choose folders…** in the menu |
+| `maestral excluded` | **Select Folders…** in the menu |

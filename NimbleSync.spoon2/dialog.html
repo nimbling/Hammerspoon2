@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Nimble Sync</title>
+<style>/*STYLE*/
+.box { padding: 18px 20px 16px; display: flex; flex-direction: column; gap: 10px; }
+.box p { white-space: pre-line; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.box input { width: 100%; }
+.buttons { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+</style>
+<div class="box" role="alertdialog" aria-labelledby="title"><h1 id="title"></h1><div class="buttons" id="buttons"></div></div>
+<script>/*PAGE*/</script>
+<script>
+(async () => {
+    const d = await ask("content");
+    $("title").textContent = d.title;
+    const before = (e) => $("buttons").before(e);
+    for (const t of d.text) before(el("p", { className: t.soft ? "soft" : "" }, ...words(t.soft ?? t)));
+    if (d.warn) before(el("p", { className: "warn" }, ...words(d.warn)));
+    if (d.input) before(el("input", { id: "value", type: "text", ariaLabel: d.title }));
+    const press = (button) => ask("pressed", { button, value: $("value")?.value ?? null });
+    d.buttons.forEach((title, i) => {
+        const b = el("button", { className: i === d.buttons.length - 1 ? "main" : "plain", textContent: title });
+        b.addEventListener("click", () => press(title));
+        $("buttons").append(b);
+    });
+    const main = $("buttons").lastElementChild, no = d.buttons.find((t) => ["Cancel", "Not now", "Later"].includes(t));
+    addEventListener("keydown", (e) => { if (e.key === "Escape") no ? press(no) : ask("close"); else if (e.key === "Enter" && !e.target.matches("button")) main.click(); });
+    $("value")?.focus(); // no button: Enter and Esc work anyway, and a ring around it would only distract
+    fit();
+})();
+</script>

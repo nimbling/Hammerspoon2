@@ -1,6 +1,6 @@
 # Nimble Sync
 
-Keeps `~/Dropbox` in sync with your Dropbox, from the menu bar, for [Hammerspoon 2](https://github.com/Hammerspoon/Hammerspoon2). Made to replace [Maestral](https://github.com/samschott/maestral), which is no longer maintained.
+Keeps a folder on your Mac in sync with your Dropbox, from the menu bar, for [Hammerspoon 2](https://github.com/Hammerspoon/Hammerspoon2). Made to replace [Maestral](https://github.com/samschott/maestral), which is no longer maintained.
 
 > **This is new.** It syncs real files in both directions. It has many tests, but few people have used it. Have a backup, and look at the [trial run](#trial-run) first.
 
@@ -27,16 +27,20 @@ It doesn't have online-only files, badges in Finder, or support for more than on
    hs.spoons.use("NimbleSync", { source: "nimbling/Hammerspoon2" })
    ```
 
-3. Choose **Log in to Dropbox…** from the menu bar icon.
-4. Choose your folders, or **Sync everything**. Nothing is synced before that.
+3. A small window opens. Select or create your Dropbox folder, then log in. If you close it, click the menu bar icon.
+4. Select the folders to sync, or choose **Sync All**. Nothing is synced before that.
 
-If `~/Dropbox` already has your files, they are compared, not downloaded again. If you used Maestral, the folder window has a button to leave out the same folders.
+If your Dropbox folder already has your files, they are compared, not downloaded again. If you used Maestral, the folder window has a button to copy its exclusions. Everything in the folder you select goes to Dropbox, so select your Dropbox folder or an empty one.
 
 The login is kept in your Keychain. The file list, log and report are in `~/Library/Application Support/NimbleSync`. Nothing is sent anywhere but to Dropbox.
 
+## Settings
+
+**Settings…** in the menu has the Dropbox folder, the folders to sync, **Copy Dropbox Link** in Finder, the `nimble-sync` command and your account. If you select another Dropbox folder, the old one stays as it is, but isn't synced anymore.
+
 ## Remove
 
-Choose **Log out** from the menu and take Nimble Sync out of your Hammerspoon config. Your files stay. To remove its own data too, delete `~/Library/Application Support/NimbleSync`, `Nimble Sync Finder` from the Applications folder in your home folder, and `~/.local/bin/nimble-sync`. If your Hammerspoon config is in Dropbox, don't delete the Spoon while another Mac uses it.
+Turn off the Finder item and the command in **Settings…**, choose **Log out** there, and take Nimble Sync out of your Hammerspoon config. Your files stay. To remove its own data too, delete `~/Library/Application Support/NimbleSync`. If your Hammerspoon config is in Dropbox, don't delete the Spoon while another Mac uses it.
 
 ## Leaving files out
 
@@ -58,17 +62,19 @@ After the first look only changed places are looked at. Once a day, while the Ma
 
 ## Folders on this Mac
 
-**Choose folders…** in the menu shows a tree. An unticked folder stays on Dropbox and goes to the Trash on this Mac.
+**Select Folders…** in the menu shows a tree, sorted by name or size. An unticked folder stays on Dropbox. You choose what happens to it on this Mac: **Move to Trash** or **Keep on This Mac**.
 
-- It only goes when everything in it is safely on Dropbox. Ignored items and links aren't, so those are listed first.
+- Anything in it that isn't on Dropbox is listed first: files that haven't uploaded yet, ignored items and links. You decide whether they go to the Trash too.
 - The choice is saved before anything moves, so a stop halfway can't delete the folder from Dropbox.
 - A folder that is renamed on Dropbox stays switched off.
+- A kept folder is not synced in either direction, so it has no backup on Dropbox. If you tick it again, both copies are combined: a file that differs is kept twice, and what was deleted on one side comes back.
+- If you rename or move a kept folder on this Mac, it is a new folder to Nimble Sync, and is uploaded.
 
 ## Share links
 
 Right-click a file or folder in Finder, then **Copy Dropbox Link**. Anyone with the link can open it. An existing link is used again. If the file is still being uploaded, the link follows when it's done.
 
-The menu item comes from a small Finder extension. Choose **Add Copy Dropbox Link to Finder…** from the menu to install it. It is built on your own Mac from the source in `finder/`, so macOS doesn't show a warning about a downloaded app. That needs Apple's Command Line Tools, which are offered if you don't have them. To remove it, delete `Nimble Sync Finder` from the Applications folder in your home folder.
+The menu item comes from a small Finder extension. Turn it on in **Settings…**. It is built on your own Mac from the source in `finder/`, so macOS doesn't show a warning about a downloaded app. That needs Apple's Command Line Tools, which are offered if you don't have them.
 
 ## Command line
 
@@ -88,11 +94,15 @@ The result is in `trial.txt`, next to the log.
 
 | File | Job |
 |---|---|
-| `init.js` | Menu, watchers, full check |
+| `init.js` | Starts `main.js`, or the previous version if this one is incomplete |
+| `main.js` | Menu, watchers, full check |
 | `dropbox.js` | Login and API calls; writes only inside the synced folder |
 | `local.js` | Lists local files, and hashes only what changed |
 | `folders.js` | Which folders are switched off, and switching them |
-| `picker.js`, `picker.html` | The window for choosing folders |
+| `windows.js`, `page.js`, `page.css` | What all windows share |
+| `picker.js`, `picker.html` | The window for picking folders |
+| `dialog.js`, `dialog.html` | Questions |
+| `setup.html`, `extras.html`, `settings.html` | The first-start windows and Settings |
 | `selection.js` | Which boxes are ticked. A pure function, also used in the window |
 | `cli.js`, `bin/nimble-sync` | The command line |
 | `links.js` | Share links |

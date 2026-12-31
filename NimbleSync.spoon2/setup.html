@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Nimble Sync</title>
+<style>/*STYLE*/
+.box { padding: 18px 20px 16px; }
+.box > p { margin-bottom: 14px; }
+.box > p.path { margin: 8px 0 0; overflow-wrap: anywhere; }
+.buttons { display: flex; justify-content: flex-end; margin-top: 16px; }
+.tip { position: relative; }
+.tip[data-tip]:hover::after, .tip[data-tip]:focus-within::after { content: attr(data-tip); position: absolute; right: 0; bottom: calc(100% + 6px); white-space: nowrap; background: CanvasText; color: Canvas; border-radius: 5px; padding: 3px 8px; font-size: 12px; }
+button.main[aria-disabled=true] { opacity: .45; background: color-mix(in srgb, CanvasText 25%, Canvas); color: CanvasText; }
+</style>
+<div class="box">
+    <h1>Nimble Sync</h1>
+    <p class="soft" id="state" role="status"></p>
+    <button class="plain" id="pick">Select or create Dropbox folder</button>
+    <p class="soft path" id="folder"></p>
+    <div class="buttons"><span class="tip" id="tip"><button class="main" id="login">Log in to Dropbox</button></span></div>
+</div>
+<script>/*PAGE*/</script>
+<script>
+function refresh(s) {
+    $("state").textContent = s.state;
+    $("pick").className = s.folder ? "plain" : "main";
+    $("folder").textContent = s.folder ?? "";
+    $("folder").hidden = !s.folder;
+    $("login").setAttribute("aria-disabled", !s.folder);
+    if (s.folder) delete $("tip").dataset.tip; else $("tip").dataset.tip = "Select a folder first";
+    fit();
+}
+$("pick").addEventListener("click", () => ask("pick"));
+$("login").addEventListener("click", () => { if ($("login").getAttribute("aria-disabled") !== "true") ask("login"); });
+addEventListener("keydown", (e) => { if (e.key === "Escape") ask("close"); });
+ask("start").then(refresh);
+</script>

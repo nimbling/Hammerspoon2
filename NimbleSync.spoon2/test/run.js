@@ -24,3 +24,4 @@ require("./words.js");
 require("./selection.js");
 require("./maestral.js");
 require("./plan.js");
+require("./loader.js");

@@ -1,8 +1,10 @@
 #!/bin/bash
 # Builds "Nimble Sync Finder.app", puts it in ~/Applications and turns the extension on.
+# build.sh [Dropbox folder]    default: ~/Dropbox
 # Needs Apple's Command Line Tools, not Xcode. Signed for this Mac only.
 set -euo pipefail
 cd "$(dirname "$0")"
+FOLDER=${1:-$HOME/Dropbox}
 ID=com.nimbling.nimble-sync.finder VERSION=1.0
 APP="$HOME/Applications/Nimble Sync Finder.app"
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
@@ -20,6 +22,7 @@ plist() { # file, name, bundle id, package type
 plist "$OUT/Info.plist" "Nimble Sync Finder" "$ID" APPL
 plist "$EXT/Info.plist" "Nimble Sync" "$ID.menu" "XPC!"
 /usr/bin/plutil -insert NSExtension -json '{"NSExtensionAttributes":{},"NSExtensionPointIdentifier":"com.apple.FinderSync","NSExtensionPrincipalClass":"FinderMenu"}' "$EXT/Info.plist"
+/usr/bin/plutil -insert NimbleFolder -string "$FOLDER" "$EXT/Info.plist"
 
 TARGET="$(uname -m)-apple-macosx26.0"
 swiftc -O -swift-version 5 -target "$TARGET" App.swift -o "$OUT/MacOS/Nimble Sync Finder"

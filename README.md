@@ -9,4 +9,4 @@ Useful (to me) Hammerspoon 2 Scripts
 
 
 # [Nimble Sync](https://github.com/nimbling/Hammerspoon2/tree/main/NimbleSync.spoon2)
-Keeps `~/Dropbox` in sync with your Dropbox, from the menu bar. With a choice of folders, and **Copy Dropbox Link** in Finder. New, so have a backup.
+Keeps a folder on your Mac in sync with your Dropbox, from the menu bar. With a choice of folders, and **Copy Dropbox Link** in Finder. New, so have a backup.

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Settings</title>
+<style>/*STYLE*/
+.box { padding: 6px 20px 16px; }
+section { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+section h1 { font-size: 13px; margin: 0; }
+section p { grid-column: 1; overflow-wrap: anywhere; }
+section > button, section > input { grid-column: 2; grid-row: 1 / span 2; }
+section .fix { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 6px; }
+input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 10px; background: color-mix(in srgb, CanvasText 25%, Canvas); position: relative; margin: 0; transition: background .15s; }
+input[type=checkbox]::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+input[type=checkbox]:checked { background: #0061fe; }
+input[type=checkbox]:checked::after { left: 16px; }
+input[type=checkbox]:disabled { opacity: .5; }
+.buttons { display: flex; justify-content: flex-end; margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) { input[type=checkbox], input[type=checkbox]::after { transition: none; } }
+</style>
+<div class="box">
+    <section><h1>Dropbox folder</h1><p class="soft" id="folder"></p><button class="plain" id="pick">Change…</button></section>
+    <section><h1>Folders to sync</h1><p class="soft" id="off"></p><button class="plain" id="folders">Select Folders…</button></section>
+    <section><h1><label for="finder">"Copy Dropbox Link" in Finder</label></h1><p class="soft" id="finderText"></p><input type="checkbox" id="finder"><button class="plain fix" id="finderFix" hidden></button></section>
+    <section><h1><label for="command">Terminal command</label></h1><p class="soft">nimble-sync, for scripts</p><input type="checkbox" id="command"></section>
+    <section><h1>Dropbox account</h1><p class="soft" id="account"></p><button class="plain" id="logout">Log out</button></section>
+    <div class="buttons"><button class="main" id="done">Done</button></div>
+</div>
+<script>/*PAGE*/</script>
+<script>
+function refresh(s) {
+    $("folder").textContent = s.folder;
+    $("off").textContent = s.selection ?? "All folders are synced";
+    $("account").textContent = s.account ?? "Not logged in";
+    $("folders").disabled = $("logout").disabled = !s.account;
+    $("finder").checked = s.finder !== "none";
+    $("finder").disabled = s.finder === "building" || s.finder === null;
+    $("finderText").textContent = { building: "Adding it. This can take a minute", off: "Turned off in System Settings", asleep: "Finder hasn't loaded it yet" }[s.finder] ?? "In the right-click menu, inside your Dropbox folder";
+    const fix = { off: "Turn on…", asleep: "Restart Finder" }[s.finder];
+    $("finderFix").hidden = !fix;
+    $("finderFix").textContent = fix ?? "";
+    $("command").checked = s.command;
+    fit();
+}
+for (const id of ["pick", "folders", "logout", "finderFix"]) $(id).addEventListener("click", () => ask(id));
+for (const id of ["finder", "command"]) $(id).addEventListener("change", (e) => ask(id, { on: e.target.checked }).catch(() => {}));
+$("done").addEventListener("click", () => ask("close"));
+addEventListener("keydown", (e) => { if (e.key === "Escape") ask("close"); });
+ask("start").then(refresh);
+</script>

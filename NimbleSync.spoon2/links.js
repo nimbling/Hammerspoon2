@@ -21,7 +21,7 @@ function linkMaker({ store, root, prefix, isIgnored, trouble, isPaused, stopped 
         if (full === root) throw new Error("Choose something inside the Dropbox folder");
         if (!full.startsWith(root + "/")) throw new Error(`${name} is not in the Dropbox folder`);
         const path = full.slice(root.length + 1), isDir = hs.fs.isDirectory(full);
-        if (neverSynced(path) || hs.fs.isSymlink(full) || isIgnored(path, isDir)) throw new Error(`${name} is not synced, so it has no link`);
+        if (neverSynced(path) || hs.fs.isSymlink(full) || isIgnored(path, isDir)) throw new Error(`${name} was not synced yet, so no link is available.`);
         for (let seconds = 0; !store.one(path); seconds++) {
             if (!isThere(full)) throw new Error(`${name} is gone`);
             if (isPaused()) throw new Error(`${name} is not on Dropbox yet, and syncing is paused`);

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Extras</title>
+<style>/*STYLE*/
+.box { padding: 18px 20px 16px; }
+.box > p { margin-bottom: 14px; }
+.extra { min-height: 28px; margin-top: 8px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.extra button { width: 100%; }
+.extra .done::before { content: "✓ "; color: var(--blue); font-weight: 600; }
+.buttons { display: flex; justify-content: flex-end; margin-top: 18px; }
+</style>
+<div class="box">
+    <h1>You're logged in</h1>
+    <p class="soft">These are optional. You can also turn them on later in Settings.</p>
+    <div class="extra" id="finder" aria-live="polite"></div>
+    <div class="extra" id="command" aria-live="polite"></div>
+    <div class="buttons"><button class="plain" id="close">Not now</button></div>
+</div>
+<script>/*PAGE*/</script>
+<script>
+const TITLES = { finder: 'Add "Copy Dropbox Link" to Finder Right Click Menu', command: "Install nimble-sync terminal command" };
+const BUSY = { finder: "Adding it. This can take a minute…", command: "Installing…" };
+const DONE = { finder: "Added Finder Right Click Menu", command: "Installed terminal command" };
+let left = 0;
+// The button, or in its place what happened
+function show(id, text, title = null) {
+    const parts = [];
+    if (title) { const b = el("button", { className: "plain", textContent: title }); b.addEventListener("click", () => run(id)); parts.push(b); }
+    if (text) parts.push(el("span", { className: text === DONE[id] ? "done" : title ? "warn" : "soft", textContent: text }));
+    $(id).replaceChildren(...parts);
+    fit();
+}
+async function run(id) {
+    show(id, BUSY[id]);
+    // Gives nothing when it worked, or { text, button }: what to do about it
+    const problem = await ask("extra", { which: id }).catch((e) => ({ text: e.message }));
+    if (problem) return show(id, problem.text, problem.button ?? TITLES[id]);
+    show(id, DONE[id]);
+    if (--left === 0) $("close").textContent = "Done";
+}
+$("close").addEventListener("click", () => ask("close"));
+addEventListener("keydown", (e) => { if (e.key === "Escape") ask("close"); });
+ask("start").then((ids) => {
+    left = ids.length;
+    for (const id of ["finder", "command"]) if (ids.includes(id)) show(id, null, TITLES[id]); else $(id).remove();
+    fit();
+});
+</script>

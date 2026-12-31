@@ -1,7 +1,7 @@
 {
     "name": "NimbleSync",
     "author": "Herman",
-    "version": "0.12.0",
+    "version": "0.15.0",
     "description": "Keeps a folder in sync with Dropbox from the menu bar, with a choice of folders and share links from Finder.",
     "minimumHSVersion": "2.0.1"
 }

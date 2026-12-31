@@ -277,6 +277,83 @@ const tests = {
         same([S().status().stranded, (await other.list()).get("groep/een/a").hash !== null], [["groep/een"], true], "mentioned");
         await sh(`rm -r groep/een; rm .mignore`); await S().folders.apply({ off: [], onlyHere: [] }); await settle(); await equal();
     },
+    async "unticking with files that aren't uploaded"() {
+        await sh(`mkdir -p los; echo 1 > los/klaar`); await settle();
+        S().pause(true); while (S().status().busy) await D.sleep(0.3);
+        await sh(`echo nieuw > los/nog-niet; echo anders > los/klaar`); await D.sleep(2.5);
+        const p = await S().folders.preview({ off: ["los"] });
+        same([...p.blocked].sort(), ["los/klaar", "los/nog-niet"], "not uploaded yet");
+        await S().folders.apply({ off: ["los"], onlyHere: [...p.onlyHere, ...p.blocked] });
+        S().pause(false); await settle();
+        const all = await other.list();
+        same([hs.fs.exists(`${S().folder}/los`), all.has("los/klaar"), all.has("los/nog-niet")], [false, true, false], "gone here, Dropbox as it was");
+        await S().folders.apply({ off: [], onlyHere: [] }); await settle(); same(await read("los/klaar"), "1\n", "the uploaded version comes back"); await equal();
+    },
+    async "unticked, but kept on this Mac"() {
+        const there = async (p) => (await other.list()).has(p), here = (p) => hs.fs.exists(`${S().folder}/${p}`), off = (paths, keep) => S().folders.apply({ off: paths, onlyHere: [], keep });
+        await apart(() => sh(`mkdir -p blijf/in; for f in a b c in/x; do echo 1 > blijf/$f; done`));
+        S().pause(true); while (S().status().busy) await D.sleep(0.3); await sh(`echo nieuw > blijf/nog-niet`); await D.sleep(2.5);
+        await off(["blijf"], true); S().pause(false); await settle();
+        same([here("blijf/nog-niet"), await there("blijf/nog-niet"), await there("blijf/a"), S().status().kept, S().status().stranded], [true, false, true, ["blijf"], []], "stays on both sides");
+        // Nothing goes either way
+        await sh(`echo hier > blijf/a; rm blijf/b`); await other.write("blijf/daar", "daar"); await other.remove("blijf/c"); await settle();
+        same([await there("blijf/b"), here("blijf/c"), here("blijf/daar"), await read("blijf/a")], [true, true, false, "hier\n"], "nothing goes either way");
+        // Renamed, then deleted on Dropbox: not uploaded again
+        await other.move("blijf", "anders"); await D.sleep(1); await settle();
+        same([here("blijf/a"), here("anders"), await there("blijf"), await there("anders/a"), [...S().status().off].sort(), S().status().kept], [true, false, false, true, ["anders", "blijf"], ["blijf"]], "renamed on Dropbox");
+        await other.remove("anders"); await D.sleep(1); await settle();
+        same([here("blijf/a"), await there("blijf"), S().status().off], [true, false, ["blijf"]], "deleted on Dropbox");
+        same((await S().folders.folders({ path: "" })).filter((f) => f.path === "blijf").map((f) => f.kept), [true], "still in the list");
+        await off([]); await settle(); await equal(); same([await there("blijf/nog-niet"), S().status().kept], [true, []], "on again: uploaded");
+        // Different on both sides
+        await off(["blijf"], true); await sh(`echo mijn > blijf/a`); await other.write("blijf/a", "hun"); await settle();
+        await off([]); await settle(); await equal();
+        same((await sh(`cat blijf/a*`)).stdout.replace(/\n/g, "").length, "mijnhun".length, "both versions");
+        // Only a part on again: the rest stays kept
+        await sh(`mkdir blijf/uit; echo 1 > blijf/uit/y`); await settle(); await off(["blijf"], true); await off(["blijf/uit"]); await sh(`echo 2 > blijf/uit/z; echo 2 > blijf/in/z`); await settle();
+        same([S().status().kept, S().status().stranded, await there("blijf/in/z"), await there("blijf/uit/z"), here("blijf/uit/y")], [["blijf/uit"], [], true, false, true], "part on again");
+        // Removed here yourself: stays on Dropbox
+        await sh(`rm -r blijf/uit`); await settle(); await S().sync({ full: true });
+        same([await there("blijf/uit/y"), S().status().kept, S().status().off], [true, [], ["blijf/uit"]], "removed here");
+        await off([]); await settle(); await equal(); ok(here("blijf/uit/y"), "back");
+        // The button in the window
+        const { openPicker, closePicker, pickerWeb } = require("../picker.js"), js = (code) => new Promise((done) => pickerWeb().evalJSResult(code, (r) => done(r)));
+        const row = `[...document.querySelectorAll(".row")].find((r) => r.dataset.path === "blijf")`;
+        try {
+            openPicker((what, args) => S().folders[what](args)); await D.sleep(2); await js(`${row}.querySelector("input").click(); document.getElementById("go").click()`);
+            for (let i = 0; i < 40 && !await js(`return !document.getElementById("keep").hidden`); i++) await D.sleep(0.25);
+            await js(`document.getElementById("keep").click()`); for (let i = 0; i < 40 && pickerWeb(); i++) await D.sleep(0.25);
+            await settle(); same([!!pickerWeb(), here("blijf/a"), S().status().kept], [false, true, ["blijf"]], "button");
+            openPicker((what, args) => S().folders[what](args)); await D.sleep(2);
+            same(await js(`return ${row}.querySelector(".kept")?.textContent`), "Not synced, kept on this Mac", "says so in the list");
+        }
+        finally { closePicker(); }
+        await off([]); await settle(); await equal();
+    },
+    async "another folder"() {
+        const { unsuitable, useFolder } = S().setup, home = TEST.folder.slice(0, TEST.folder.lastIndexOf("/"));
+        same(["/", "/Users", home, `${home}/Library/CloudStorage/Dropbox`, "/Applications", "/bestaat-niet"].map((p) => !!unsuitable(p)), [true, true, true, true, true, true], "refused");
+        same(unsuitable(TEST.folder), null, "allowed");
+        let refused = false; try { await useFolder(home); } catch { refused = true; } ok(refused && S().folder === TEST.folder, "home folder changes nothing");
+        // Other folder, same Dropbox folder: starts over, and an empty folder deletes nothing
+        await sh(`echo 1 > blijft-staan`); await settle();
+        const dialogs = require("../dialog.js"), show = dialogs.show, asked = []; dialogs.show = (d) => new Promise((press) => { asked.push({ ...d, press }); });
+        const second = `${TEMP}-tweede`;
+        try {
+            await hs.task.runAsync("/bin/rm", ["-rf", second]); hs.fs.mkdir(second);
+            S().use(second, TEST.remote); await ready(); await D.sleep(3);
+            same([S().status().state, asked[0]?.title], ["Paused", "Start syncing with Dropbox?"], "asks again");
+            // No Maestral settings for this folder: no word about it
+            const { openPicker, closePicker, pickerWeb } = require("../picker.js");
+            openPicker((what, args) => S().folders[what](args)); await D.sleep(2);
+            const button = await new Promise((done) => pickerWeb().evalJSResult(`return [getComputedStyle(document.getElementById("same")).display, document.getElementById("go").textContent].join()`, done)); closePicker();
+            same([button, JSON.stringify(asked[0].text).includes("Maestral")], ["none,Start syncing", false], "nothing about Maestral");
+            asked[0].press("Sync All"); await D.sleep(5); await ready();
+            ok(hs.fs.exists(`${second}/blijft-staan`), "downloaded");
+        }
+        finally { S().use(TEST.folder, TEST.remote); await ready(); await D.sleep(2); asked.at(-1)?.press("Sync All"); await D.sleep(4); dialogs.show = show; await hs.task.runAsync("/bin/rm", ["-rf", second]); }
+        await settle(); await equal(); ok((await other.list()).has("blijft-staan"), "still on Dropbox");
+    },
     async "the folder window"() {
         const { openPicker, closePicker, pickerWeb } = require("../picker.js");
         const js = (code) => new Promise((done, failed) => pickerWeb().evalJSResult(code, (r, e) => e ? failed(new Error(e)) : done(r)));
@@ -287,6 +364,12 @@ const tests = {
         const show = async () => { openPicker((what, args) => S().folders[what](args)); await D.sleep(1); await until(`document.querySelector(".row")`); };
         try {
             await show();
+            const order = async (id) => { await js(`document.getElementById("${id}").click()`); return (await js(`return [...document.querySelectorAll(".row")].map((r) => r.dataset.path).join("|")`)).split("|"); };
+            const all = await S().folders.folders({ path: "" }), size = new Map(all.map((f) => [f.path, f.size])), names = all.map((f) => f.path);
+            const largest = await order("bySize"), smallest = await order("bySize");
+            ok(largest.length === names.length && largest.every((p, i) => !i || size.get(largest[i - 1]) >= size.get(p)), "largest first");
+            ok(smallest.every((p, i) => !i || size.get(smallest[i - 1]) <= size.get(p)), "smallest first");
+            same([await order("byName"), await order("byName"), await order("byName")], [names, [...names].reverse(), names], "by name");
             await js(`[...document.querySelectorAll(".row")].find((r) => r.dataset.path === "venster").querySelector(".open").click()`);
             await until(`[...document.querySelectorAll(".row")].some((r) => r.dataset.path === "venster/a & <b>")`);
             await tick("venster/a & <b>"); await go(); await until(`document.querySelector(".sure li")`);
@@ -301,6 +384,17 @@ const tests = {
             await settle(); await equal(); same(S().status().off, [], "on again");
         }
         finally { closePicker(); }
+    },
+    async "extras after logging in"() {
+        const windows = require("../windows.js"), command = `${TEST.folder.slice(0, TEST.folder.lastIndexOf("/"))}/.local/bin/nimble-sync`;
+        const js = (code) => new Promise((done, failed) => windows.web("extras").evalJSResult(code, (r, e) => e ? failed(new Error(e)) : done(r)));
+        await hs.task.runAsync("/bin/rm", ["-f", command]);
+        const closed = S().setup.showExtras();
+        for (let i = 0; i < 20 && !windows.web("extras"); i++) await D.sleep(0.25); await D.sleep(1);
+        await js(`document.querySelector("#command button").click()`); await D.sleep(1);
+        const seen = await js(`return document.getElementById("command").innerText`), there = hs.fs.isSymlink(command);
+        windows.close("extras"); await closed;
+        same([seen, there], ["Installed terminal command", true], "says so where the button was");
     },
     async "after sleep"() {
         await sh(`mkdir slaap; echo 0 > slaap/0`); await settle();
@@ -333,7 +427,7 @@ const tests = {
     },
     async "first start"() {
         const { openPicker, closePicker, pickerWeb } = require("../picker.js");
-        const folder = `${TEMP}-nieuw`, remote = there("nieuw"), dialog = hs.ui.dialog, read = hs.fs.read, asked = [];
+        const folder = `${TEMP}-nieuw`, remote = there("nieuw"), dialogs = require("../dialog.js"), show = dialogs.show, read = hs.fs.read, asked = [];
         const db = `${hs.fs.homeDirectory().replace(/\/$/, "")}/Library/Application Support/NimbleSync/state-Nimble Sync Test-nieuw.db`;
         const clear = () => hs.task.runAsync("/bin/rm", ["-rf", folder, db, `${db}-wal`, `${db}-shm`]);
         const js = (code) => new Promise((done, failed) => pickerWeb().evalJSResult(code, (r, e) => e ? failed(new Error(e)) : done(r)));
@@ -342,15 +436,17 @@ const tests = {
         for (const p of ["", "/a", "/B", "/B/x", "/c", "/c/Diep", "/It's"]) await D.call("files/create_folder_v2", { path: remote + p, autorename: false });
         await settle();
         try {
-            hs.ui.dialog = () => { const b = { informativeText: (x) => { b.text = x; return b; }, buttons: (x) => { b.titles = x; return b; }, onButton: (f) => { b.press = f; asked.push(b); return b; }, show: () => b }; return b; };
-            hs.fs.read = (p) => p.endsWith("/maestral.ini") ? `[sync]\npath = ${folder}\nexcluded_items = ['/b', '/c/diep', '/weg', "/it's"]\n` : read.call(hs.fs, p);
+dialogs.show = (d) => new Promise((done) => { asked.push({ ...d, press: done }); });
+            hs.fs.read = (p) => p.endsWith("/maestral.ini") ? `[sync]\npath = ${folder}\nexcluded_items = ['/b', '/b/x', '/c/diep', '/weg', "/it's"]\n` : read.call(hs.fs, p);
             S().use(folder, remote); await ready(); await D.sleep(3);
-            same([S().status().state, seen(), asked.length, asked[0].titles, asked[0].text.includes("Maestral left out 4 items")], ["Paused", [], 1, ["Choose folders…", "Sync everything", "Not now"], true], "nothing before a yes");
+            same([S().status().state, seen(), asked.length, asked[0].buttons, asked[0].text.some((x) => x.soft?.includes("Maestral excluded 4 items"))], ["Paused", [], 1, ["Not now", "Select Folders…", "Sync All"], true], "nothing before a yes");
             same((await S().folders.folders({ path: "c" })).map((f) => f.path), ["c/Diep"], "one folder at a time");
             openPicker((what, args) => S().folders[what](args)); await D.sleep(3);
             const look = () => js(`return [document.getElementById("same").hidden, document.getElementById("same").textContent, document.getElementById("go").textContent, document.getElementById("note").textContent]`);
-            same(await look(), [false, "Untick what Maestral left out (4)", "Start syncing", "Everything comes to this Mac"], "window, nothing unticked by itself");
-            await js(`document.getElementById("same").click(); document.getElementById("go").click()`);
+            same(await look(), [false, "Copy 4 Maestral Exclusions", "Start syncing", "Sync all to this Mac"], "window, nothing unticked by itself");
+            await js(`document.getElementById("same").click()`); await D.sleep(1);
+            same((await look())[3], "1 folder selected, 3 folders excluded", "only the highest folders count");
+            await js(`document.getElementById("go").click()`);
             for (let i = 0; i < 40 && pickerWeb(); i++) await D.sleep(0.25);
             ok(!pickerWeb(), "window closes"); await D.sleep(4); await ready();
             same([seen(), hs.fs.list(`${folder}/c`), S().status().off, S().status().paused], [["a", "c"], [], ["B", "c/Diep", "It's"], false], "left out after a click");
@@ -359,10 +455,10 @@ const tests = {
             // Without choosing, Maestral's list has no effect
             S().use(TEST.folder, TEST.remote); await ready(); await clear();
             S().use(folder, remote); await ready(); await D.sleep(2);
-            asked[1].press(1); await D.sleep(5); await ready();
+            asked[1].press("Sync All"); await D.sleep(5); await ready();
             same([seen(), S().status().off], [["B2", "It's", "a", "c"], []], "everything");
         }
-        finally { closePicker(); hs.ui.dialog = dialog; hs.fs.read = read; S().use(TEST.folder, TEST.remote); await ready(); await clear(); }
+        finally { closePicker(); dialogs.show = show; hs.fs.read = read; S().use(TEST.folder, TEST.remote); await ready(); await clear(); }
         await other.remove("nieuw"); await settle();
     },
     async "nothing outside the test folder"() {

@@ -18,4 +18,12 @@ assert(S.isOff(S.make(["cafe\u0301"]), "Caf\u00e9/foto.jpg") && !S.isOff(S.make(
 assert.deepEqual(S.compare(S.make(["A"]), off), { off: [], on: ["A"] });
 assert.deepEqual(S.compare(S.make(["A/y"]), S.make(["A"])), { off: ["A"], on: [] });
 assert.deepEqual(S.compare(S.make(["A"]), S.make(["A", "B"])), { off: ["B"], on: [] });
+// Only the highest folders count
+assert.deepEqual(list(S.make(["A/x/1", "A", "a/X", "AB"])), ["A", "AB"]);
+assert.deepEqual(S.count(S.make(["A/y", "A/z"]), kids), { on: 3, off: 2 }); // A/x, B and Caf\u00e9; A itself is partly on
+assert.deepEqual(S.count(S.make(["A", "A/x/1"]), kids), { on: 2, off: 1 });
+const ask = [];
+assert.equal(S.count(S.make(["A/y"]), (p) => p ? null : tree[""], (p) => ask.push(p)), null);
+assert.deepEqual(ask, ["A"]);
+assert.equal(S.words({ on: 65, off: 1 }), "65 folders selected, 1 folder excluded");
 console.log("selection: all cases passed");

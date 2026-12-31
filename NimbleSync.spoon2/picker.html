@@ -1,18 +1,20 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <title>Choose folders</title>
-<style>
-:root { color-scheme: light dark; --line: color-mix(in srgb, CanvasText 12%, transparent); --soft: color-mix(in srgb, CanvasText 62%, transparent); --hover: color-mix(in srgb, CanvasText 6%, transparent); --blue: #0061fe; --warn: #b25000; }
-@media (prefers-color-scheme: dark) { :root { --blue: #4c8dff; --warn: #ffb35c; } }
-* { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+<style>/*STYLE*/
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; }
 body { font: 13px/1.4 -apple-system, sans-serif; background: Canvas; color: CanvasText; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; cursor: default; }
 header { padding: 16px 20px 12px; }
 #same { margin-top: 10px; }
-h1 { font-size: 15px; margin: 0 0 2px; }
-p { margin: 0; }
-.soft { color: var(--soft); }
 main { flex: 1; overflow: auto; border-block: 1px solid var(--line); padding: 6px 0; }
+#sort { display: flex; justify-content: space-between; padding: 0 20px 0 37px; border-top: 1px solid var(--line); }
+#sort button { font: inherit; font-size: 11px; color: var(--soft); background: none; border: 0; padding: 5px 0; display: flex; align-items: center; gap: 5px; }
+#sort button[data-sorted] { color: CanvasText; font-weight: 600; }
+#sort button::after { content: ""; width: 7px; height: 4px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 0 100%); visibility: hidden; }
+#sort button[data-sorted]::after { visibility: visible; }
+#sort button[data-sorted=down]::after { transform: scaleY(-1); }
+#bySize { flex-direction: row-reverse; }
 .row { display: flex; align-items: center; gap: 7px; height: 26px; padding-right: 20px; padding-left: calc(12px + var(--depth) * 20px); }
 .row:hover { background: var(--hover); }
 .open { width: 18px; height: 22px; border: 0; padding: 0; background: none; color: var(--soft); border-radius: 4px; flex: none; }
@@ -21,19 +23,16 @@ main { flex: 1; overflow: auto; border-block: 1px solid var(--line); padding: 6p
 .open:disabled { visibility: hidden; }
 .row label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; height: 100%; }
 .row input { margin: 0; accent-color: var(--blue); flex: none; }
+/* Partly on: grey, because a blue dash looks just like a blue tick at this size */
+.row input:indeterminate { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; border-radius: 3.5px; background: linear-gradient(#fff, #fff) center / 6px 2px no-repeat #6b6b70; }
 .folder { color: var(--blue); flex: none; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .off .name, .off .folder { opacity: .5; }
+.kept { color: var(--soft); font-size: 11px; white-space: nowrap; flex: none; }
 .size { font-variant-numeric: tabular-nums; color: var(--soft); flex: none; }
-progress { width: 220px; margin-top: 12px; accent-color: var(--blue); }
 .empty { padding: 40px 20px; text-align: center; color: var(--soft); }
 footer { padding: 12px 20px; display: flex; align-items: center; gap: 8px; min-height: 52px; }
 footer p { flex: 1; min-width: 0; }
-button.main, button.plain { font: inherit; padding: 4px 14px; min-width: 76px; border-radius: 6px; border: 1px solid var(--line); background: color-mix(in srgb, CanvasText 7%, Canvas); color: CanvasText; }
-button.main { background: #0061fe; border-color: transparent; color: #fff; }
-button:active { filter: brightness(.9); }
-button.main:disabled, button.plain:disabled { opacity: .45; }
-button:focus-visible, input:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue) 55%, transparent); outline-offset: 1px; }
 .sure { padding: 14px 20px; }
 .sure h2 { font-size: 13px; margin: 18px 0 4px; }
 .sure h2:first-child { margin-top: 0; }
@@ -44,19 +43,13 @@ button:focus-visible, input:focus-visible { outline: 3px solid color-mix(in srgb
 .sure .warn { color: var(--warn); margin-top: 8px; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .open svg { transition: none; } }
 </style>
-<header><h1 id="title">Folders on this Mac</h1><p class="soft" id="intro">Unticked folders stay on Dropbox only.</p><button class="plain" id="same" hidden></button></header>
+<header><h1 id="title">Folders in your Dropbox</h1><p class="soft" id="intro">Tick the folders to sync</p><button class="plain" id="same" hidden></button></header>
+<div id="sort"><button id="byName">Name</button><button id="bySize">Size</button></div>
 <main id="main"><p class="empty">Loading folders…</p></main>
-<footer><p id="note" class="soft" role="status"></p><button class="plain" id="back">Cancel</button><button class="main" id="go" disabled>Continue</button></footer>
+<footer><p id="note" class="soft" role="status"></p><button class="plain" id="back">Cancel</button><button class="plain" id="keep" hidden>Keep on This Mac</button><button class="main" id="go" disabled>Continue</button></footer>
 <script>/*SELECTION*/</script>
+<script>/*PAGE*/</script>
 <script>
-"use strict";
-const $ = (id) => document.getElementById(id);
-const waiting = new Map();
-let calls = 0;
-// Asks the app something; the app answers by calling reply()
-const ask = (what, args = {}) => new Promise((done, failed) => { const id = ++calls; waiting.set(id, { done, failed }); webkit.messageHandlers.picker.postMessage({ id, what, ...args }); });
-function reply(id, answer, error) { const w = waiting.get(id); waiting.delete(id); if (error) w?.failed(new Error(error)); else w?.done(answer); }
-
 const folders = new Map(); // path -> the folders directly inside it
 const open = new Set();
 let before, off, plan = null, listTop = 0;
@@ -64,13 +57,14 @@ let first = false; // nothing was ever synced: this window starts it
 
 const size = (n) => { for (const [u, s] of [["GB", 1024 ** 3], ["MB", 1024 ** 2], ["KB", 1024]]) if (n >= s) return (n / s).toFixed(n / s < 10 ? 1 : 0) + " " + u; return n ? n + " B" : "Empty"; };
 const count = (n, one, more = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : more}`;
-const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 const svg = (html) => { const t = document.createElement("template"); t.innerHTML = html; return t.content.firstChild; };
 const CHEVRON = '<svg width="8" height="10" viewBox="0 0 8 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 1l4 4-4 4"/></svg>';
 const FOLDER = '<svg class="folder" width="16" height="13" viewBox="0 0 16 13" fill="currentColor"><path d="M1.5 0h4l1.6 1.8h7.4A1.5 1.5 0 0 1 16 3.3v8.2a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 0 11.500V1.500A1.5 1.5 0 0 1 1.500 0z"/></svg>';
 
 async function load(path) { if (!folders.has(path)) folders.set(path, await ask("folders", { path })); return folders.get(path); }
 
+// Was this folder kept here, or is it inside one that was?
+const keptBefore = (path) => before.has(Selection.key(path)) && [...folders.values()].flat().some((f) => f.kept && f.path === path);
 function row(f, depth) {
     const state = Selection.status(off, f.path);
     const box = el("input", { type: "checkbox", checked: state !== "off", indeterminate: state === "some" });
@@ -78,70 +72,108 @@ function row(f, depth) {
     const more = el("button", { className: "open", disabled: !f.more, ariaLabel: `Show folders in ${f.name}` }, svg(CHEVRON));
     more.setAttribute("aria-expanded", open.has(f.path));
     more.addEventListener("click", async () => { if (open.has(f.path)) open.delete(f.path); else { await load(f.path); if (folders.get(f.path).length) open.add(f.path); else f.more = false; } draw(f.path, ".open"); });
-    const line = el("div", { className: "row" + (state === "off" ? " off" : ""), title: f.files === null ? "" : count(f.files, "file") }, more, el("label", {}, box, svg(FOLDER), el("span", { className: "name", textContent: f.name })), el("span", { className: "size", textContent: f.size === null ? "" : size(f.size) }));
+    const line = el("div", { className: "row" + (state === "off" ? " off" : ""), title: f.files === null ? "" : count(f.files, "file") }, more, el("label", {}, box, svg(FOLDER), el("span", { className: "name", textContent: f.name }), f.kept && state === "off" && keptBefore(f.path) ? el("span", { className: "kept", textContent: "Not synced, kept on this Mac" }) : ""), el("span", { className: "size", textContent: f.size === null ? "" : size(f.size) }));
     line.style.setProperty("--depth", depth);
     line.dataset.path = f.path;
     return line;
 }
-function rows(path, depth) { return (folders.get(path) ?? []).flatMap((f) => [row(f, depth), ...(open.has(f.path) ? rows(f.path, depth + 1) : [])]); }
+// Sorted by name or size, in every folder. Starts with A, or with the largest; a second click turns it around
+let by = "name", turned = false;
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+const sorted = (list) => [...list].sort((a, b) => (turned ? -1 : 1) * (by === "size" ? (b.size ?? -1) - (a.size ?? -1) : byName(a, b)) || byName(a, b));
+function showSort() {
+    for (const [id, what] of [["byName", "name"], ["bySize", "size"]]) {
+        const up = (what === "name") !== turned; // up: small to large, like in Finder
+        if (by === what) $(id).dataset.sorted = up ? "up" : "down"; else delete $(id).dataset.sorted;
+        $(id).ariaLabel = `Sort by ${what}` + (by === what ? `, now ${what === "name" ? (up ? "A to Z" : "Z to A") : up ? "smallest first" : "largest first"}` : "");
+    }
+}
+for (const [id, what] of [["byName", "name"], ["bySize", "size"]]) $(id).addEventListener("click", () => { turned = by === what && !turned; by = what; showSort(); draw(); $("main").scrollTop = 0; });
+showSort();
+function rows(path, depth) { return sorted(folders.get(path) ?? []).flatMap((f) => [row(f, depth), ...(open.has(f.path) ? rows(f.path, depth + 1) : [])]); }
+
+// "65 folders selected, 23 folders excluded". Folders that were never opened may have to be read first
+function tally() {
+    if (!off.size) { $("note").textContent = first ? "Sync all to this Mac" : ""; return; }
+    const unknown = [], n = Selection.count(off, (p) => folders.get(p)?.map((f) => f.path), (p) => unknown.push(p));
+    if (n) $("note").textContent = Selection.words(n);
+    else Promise.all(unknown.map(load)).then(() => { if (!plan && !$("wait")) draw(); }, () => {});
+}
 
 // Redraws the list; the control that was used keeps the focus
 function draw(path, what) {
     const main = $("main"), top = main.scrollTop, list = rows("", 0);
-    main.replaceChildren(...(list.length ? list : [el("p", { className: "empty", textContent: "There are no folders on Dropbox yet." })]));
+    main.replaceChildren(...(list.length ? list : [el("p", { className: "empty", textContent: "No folders found in this Dropbox." })]));
     main.scrollTop = top;
     if (path) [...main.children].find((r) => r.dataset.path === path)?.querySelector(what)?.focus({ preventScroll: true });
     const d = Selection.compare(before, off), parts = [];
     if (d.off.length) parts.push(`Remove: ${count(d.off.length, "folder")}`);
-    if (d.on.length) parts.push(`Download: ${count(d.on.length, "folder")}`);
-    $("note").textContent = parts.length ? parts.join(". ") : off.size ? `On Dropbox only: ${count(off.size, "folder")}` : "All folders are on this Mac";
-    if (first) { $("note").textContent = off.size ? `On Dropbox only: ${count(off.size, "folder")}` : "Everything comes to this Mac"; $("go").disabled = false; $("go").textContent = "Start syncing"; return; }
+    const again = d.on.filter(keptBefore).length, fresh = d.on.length - again;
+    if (fresh) parts.push(`Download: ${count(fresh, "folder")}`);
+    if (again) parts.push(`Sync again: ${count(again, "folder")}`);
+    if (parts.length && !first) $("note").textContent = parts.join(". "); else tally();
+    if (first) { $("go").disabled = false; $("go").textContent = "Start syncing"; return; }
     $("go").disabled = !parts.length;
-    $("go").textContent = d.on.length && !d.off.length ? "Download" : "Continue";
+    $("go").textContent = fresh && !again && !d.off.length ? "Download" : "Continue";
 }
 
 function sure(p) {
     const box = el("div", { className: "sure" });
     const list = (items) => el("ul", {}, ...items.map((i) => el("li", {}, el("span", { textContent: i.path }), el("span", { className: "size", textContent: i.files ? `${count(i.files, "file")}, ${size(i.size)}` : "Not on this Mac" }))));
-    if (p.blocked.length) box.append(el("p", { textContent: "These files are not on Dropbox yet. Their folder can be removed from this Mac once they are uploaded." }), el("p", { className: "warn", textContent: short(p.blocked) }));
-    else if (p.noRoom) box.append(el("p", { textContent: `The download needs ${size(p.noRoom.need)}, but only ${size(p.noRoom.free)} is free on this Mac.` }));
+    if (p.noRoom) box.append(el("p", { textContent: `${p.on.length === 1 ? "This folder is" : "These folders are"} ${size(p.noRoom.need)}, but only ${size(p.noRoom.free)} is available on this Mac.` }));
+    else if (p.blocked.length) {
+        box.append(gone([...p.blocked, ...p.onlyHere], " yet"), el("p", { className: "warn", textContent: short([...p.blocked, ...p.onlyHere]) }));
+        box.append(list(p.off));
+    }
     else {
-        box.append(el("p", {}, "These files will be moved to the Trash ", el("em", { textContent: "locally" }), "."), el("p", {}, "This does not affect your ", el("em", { textContent: "remote" }), " files on Dropbox."),
-            el("p", { className: "soft", textContent: "To free up the space on this Mac, empty the Trash." }), list(p.off));
-        if (p.onlyHere.length) box.append(el("p", { className: "warn", textContent: `${p.onlyHere.length === 1 ? "1 item is" : count(p.onlyHere.length, "item") + " are"} only on this Mac, not on Dropbox, and will be moved to the Trash too: ${short(p.onlyHere)}` }));
+        const one = p.off.length === 1;
+        box.append(el("p", { textContent: `Stop syncing ${one ? "this folder" : "these folders"} on this Mac?` }), el("p", {}, "This does not affect your ", el("em", { textContent: "remote" }), " files on Dropbox."),
+            el("p", { className: "soft", textContent: `To free up space, move ${one ? "it" : "them"} to the Trash and empty the Trash.` }), list(p.off));
+        if (p.onlyHere.length) { const text = gone(p.onlyHere, ""); text.className = "warn"; text.append(` ${short(p.onlyHere)}`); box.append(text); }
     }
     return box;
 }
+// Ignored files and links are never uploaded, so for those there is no "yet"
+const gone = (items, yet) => el("p", { textContent: items.length === 1 ? `Dropbox has not saved this item${yet}. It will be gone when you empty the Trash${yet ? "" : ":"}` : `Dropbox has not saved these ${count(items.length, "item")}${yet}. They will be gone when you empty the Trash${yet ? "" : ":"}` });
 const short = (list) => list.slice(0, 6).join(", ") + (list.length > 6 ? ` and ${list.length - 6} more` : "");
 
 function show(p) {
     plan = p;
     if (p && !$("intro").hidden) listTop = $("main").scrollTop;
-    const stop = p && (p.blocked.length || p.noRoom);
-    $("title").textContent = !p ? "Folders on this Mac" : p.blocked.length ? "Not uploaded yet" : p.noRoom ? "Not enough disk space" : "Please confirm";
-    $("intro").hidden = !!p;
+    const stop = p && p.noRoom;
+    $("title").textContent = !p ? "Folders in your Dropbox" : p.noRoom ? "Not enough disk space" : p.blocked.length ? "Not uploaded yet" : "Please confirm";
+    $("intro").hidden = $("sort").hidden = !!p;
     $("same").hidden = !!p || !suggested.length;
     $("back").textContent = p ? "Back" : "Cancel";
     $("go").hidden = !!stop;
-    if (p) $("go").textContent = "Move to Trash";
+    $("keep").hidden = !p || !!stop;
+    // When something would be lost, keeping it is the main button
+    const risky = !!p && !stop && p.blocked.length + p.onlyHere.length > 0;
+    $("keep").className = risky ? "main" : "plain";
+    $("go").className = risky ? "plain" : "main";
+    $("keep").style.order = risky ? 2 : 1;
+    $("go").style.order = risky ? 1 : 2;
+    if (p) $("go").textContent = risky ? "Move to Trash Anyway" : "Move to Trash";
     $("note").textContent = "";
     if (p) $("main").replaceChildren(sure(p)); else { draw(); $("main").scrollTop = listTop; }
-    if (p) $(stop ? "back" : "go").focus();
+    if (p) $(stop ? "back" : risky ? "keep" : "go").focus();
 }
 async function busy(text, work) {
     $("note").textContent = text;
-    $("go").disabled = $("back").disabled = true;
+    $("go").disabled = $("back").disabled = $("keep").disabled = true;
     try { await work(); }
-    catch (e) { if (!plan) draw(); $("note").textContent = e.message; $("go").disabled = false; }
-    finally { $("back").disabled = false; }
+    catch (e) { if (!plan) { $("sort").hidden = false; draw(); } $("note").textContent = e.message; $("go").disabled = false; }
+    finally { $("back").disabled = $("keep").disabled = false; }
 }
 $("back").addEventListener("click", () => plan ? show(null) : ask("close"));
 // Only removing needs a yes. Downloads start right away
-const apply = (onlyHere) => ask("apply", { off: [...off.values()], onlyHere });
+const apply = (onlyHere, keep = false) => ask("apply", { off: [...off.values()], onlyHere, keep });
+$("keep").addEventListener("click", () => busy("", () => apply([], true)));
 $("go").addEventListener("click", () => plan
-    ? busy("Moving to the Trash…", () => apply(plan.onlyHere))
+    ? busy("Moving to the Trash…", () => apply([...plan.onlyHere, ...plan.blocked]))
     : busy("Checking…", async () => {
         if (reading) {
+            $("sort").hidden = true;
             $("main").replaceChildren(el("p", { className: "empty" }, el("span", { id: "wait", textContent: "Reading your Dropbox…" }), el("br"), el("progress", { ariaLabel: "Reading your Dropbox" })));
             await reading;
         }
@@ -161,7 +193,7 @@ async function readRest() {
     const show = async () => {
         const p = await ask("progress").catch(() => null);
         if (!reading || !p?.reading) return;
-        const text = `Reading your Dropbox: ${count(p.items, "item")} so far`;
+        const text = `On Dropbox: ${count(p.items, "item")}`;
         if ($("wait")) $("wait").textContent = text;
         else if (!plan && !off.size) $("note").textContent = text;
     };
@@ -180,10 +212,10 @@ async function readRest() {
         off = new Map(before);
         const start = await ask("start");
         first = start.first;
-        suggested = start.maestral;
+        suggested = [...Selection.make(start.maestral).values()];
         await load("");
         draw();
-        $("same").textContent = `Untick what Maestral left out (${suggested.length})`;
+        $("same").textContent = `Copy ${suggested.length} Maestral ${suggested.length === 1 ? "Exclusion" : "Exclusions"}`;
         $("same").hidden = !suggested.length;
         reading = readRest();
         reading.catch((e) => { $("note").textContent = e.message; });
